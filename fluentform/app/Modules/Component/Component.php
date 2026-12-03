@@ -8,6 +8,7 @@ use FluentForm\App\Helpers\Helper;
 use FluentForm\App\Modules\Acl\Acl;
 use FluentForm\App\Modules\Form\FormDataParser;
 use FluentForm\App\Services\FormBuilder\EditorShortcodeParser;
+use FluentForm\App\Services\FormBuilder\ShortCodeParser;
 use FluentForm\App\Services\FormBuilder\Notifications\EmailNotificationActions;
 use FluentForm\Framework\Foundation\Application;
 use FluentForm\Framework\Helpers\ArrayHelper;
@@ -836,8 +837,8 @@ class Component
      */
     public function replaceEditorSmartCodes($output, $form)
     {
-        // Return early if output is null or empty
-        if ($output === null || $output === '') {
+        // Return early if output is null or empty, or not text: a checkbox default can be an array.
+        if (!is_string($output) || $output === '') {
             return $output;
         }
 
@@ -891,12 +892,92 @@ class Component
         $replacements = [];
         foreach ($attrDefaultValues as $pattern => $replacement) {
             // strtr() returns false on an empty key before PHP 8.
-            if ('' !== (string) $pattern && (is_scalar($replacement) || null === $replacement)) {
-                $replacements[(string) $pattern] = (string) $replacement;
+            if ('' === (string) $pattern || !(is_scalar($replacement) || null === $replacement)) {
+                continue;
+            }
+
+            // Unknown brace text comes back as it was, e.g. CSS in Custom HTML; it is the author's.
+            if ((string) $replacement === (string) $pattern) {
+                continue;
+            }
+
+            // A resolved value ({get.x}, {cookie.x}) must not carry shortcode brackets.
+            $replacements[(string) $pattern] = Helper::encodeShortcodeBrackets($replacement);
+        }
+
+        if (!$replacements) {
+            return $output;
+        }
+
+        // Mark each value's spot first, so the attribute check knows which text a visitor supplied.
+        $marker = 'ffdv' . bin2hex(random_bytes(8));
+        $markers = [];
+        $values = [];
+        foreach ($replacements as $pattern => $replacement) {
+            $markerText = $marker . count($markers) . 'e';
+            $markers[$pattern] = $markerText;
+            $values[$markerText] = $replacement;
+        }
+
+        $markedOutput = strtr($output, $markers);
+        $checkedOutput = $this->dropUnsafeValueAttributes($markedOutput, $marker, $values);
+
+        return strtr($checkedOutput, $values);
+    }
+
+    /**
+     * Remove attributes where a resolved SmartCode value would act as code instead of data.
+     *
+     * Each value's scheme is checked on its own, but two values or author text plus a value can
+     * still join into a script URL, e.g. src="{get.a}{get.b}" with a=javascript and b=:alert(1).
+     *
+     * @param string $html   Form HTML with each SmartCode replaced by its marker.
+     * @param string $marker Marker prefix.
+     * @param array  $values Escaped values keyed by marker text.
+     * @return string
+     */
+    protected function dropUnsafeValueAttributes($html, $marker, $values)
+    {
+        if (false === strpos($html, '<') || !class_exists('WP_HTML_Tag_Processor')) {
+            return $html;
+        }
+
+        $plainValues = array_map(function ($value) {
+            $textValue = wp_strip_all_tags((string) $value);
+
+            return ShortCodeParser::decodeEntitiesFully($textValue);
+        }, $values);
+
+        $processor = new \WP_HTML_Tag_Processor($html);
+        while ($processor->next_tag()) {
+            foreach ((array) $processor->get_attribute_names_with_prefix('') as $name) {
+                // A value in an attribute name could write any attribute, e.g. an event handler.
+                if (false !== strpos($name, $marker)) {
+                    $processor->remove_attribute($name);
+                    continue;
+                }
+
+                $template = $processor->get_attribute($name);
+                if (!is_string($template) || false === strpos($template, $marker)) {
+                    continue;
+                }
+
+                // The browser decodes entities here, then runs the text as script or HTML.
+                $lowerName = strtolower($name);
+                if (0 === strpos($lowerName, 'on') || 'srcdoc' === $lowerName) {
+                    $processor->remove_attribute($name);
+                    continue;
+                }
+
+                $authorPart = substr($template, 0, strpos($template, $marker));
+                $url = strtr($template, $plainValues);
+                if (!ShortCodeParser::isSafeComposedUrl($name, $url, $authorPart)) {
+                    $processor->remove_attribute($name);
+                }
             }
         }
 
-        return strtr($output, $replacements);
+        return $processor->get_updated_html();
     }
 
     /**
@@ -1468,7 +1549,9 @@ class Component
                 return '';
             }
 
-            return esc_html(Helper::flattenRequestValue($value));
+            $escaped = esc_html(Helper::flattenRequestValue($value));
+
+            return Helper::encodeShortcodeBrackets($escaped);
         });
 
         $this->app->addShortcode('ff_entry',function($atts){
@@ -1522,7 +1605,10 @@ class Component
             $fieldVal = ArrayHelper::get($input, $field, '');
     
             $response = FormDataParser::formatValue($fieldVal);
-            echo $atts['is_html'] ? wp_kses_post($response) : esc_html($response);
+            $safeResponse = $atts['is_html'] ? wp_kses_post($response) : esc_html($response);
+
+            // The value is a visitor's submission, and page builders may run do_shortcode() on this output.
+            echo Helper::encodeShortcodeBrackets($safeResponse); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped on the line above.
     
             return ob_get_clean();
         });

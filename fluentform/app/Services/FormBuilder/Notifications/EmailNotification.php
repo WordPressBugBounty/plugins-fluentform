@@ -393,6 +393,24 @@ class EmailNotification
         return apply_filters('fluentform/email_template_footer_text', $footerText, $form, $notification);
     }
 
+    /**
+     * Comma-separated list of the valid addresses in $list; invalid entries are dropped.
+     *
+     * @param mixed $list
+     * @return string
+     */
+    protected function validEmailList($list)
+    {
+        if (!is_string($list) || '' === trim($list)) {
+            return '';
+        }
+
+        $addresses = array_map('trim', explode(',', $list));
+        $validAddresses = array_filter($addresses, 'is_email');
+
+        return implode(',', $validAddresses);
+    }
+
     public function getHeaders($notification, $isSendAsPlain = false)
     {
         $headers = [
@@ -413,13 +431,13 @@ class EmailNotification
             $headers[] = "From: <{$fromEmail}>";
         }
 
-        if (! empty($notification['bcc'])) {
-            $bccEmail = $notification['bcc'];
+        $bccEmail = $this->validEmailList(ArrayHelper::get($notification, 'bcc', ''));
+        if ($bccEmail) {
             $headers[] = 'bcc: ' . $bccEmail;
         }
 
-        if (! empty($notification['cc'])) {
-            $ccEmail = $notification['cc'];
+        $ccEmail = $this->validEmailList(ArrayHelper::get($notification, 'cc', ''));
+        if ($ccEmail) {
             $headers[] = 'cc: ' . $ccEmail;
         }
 

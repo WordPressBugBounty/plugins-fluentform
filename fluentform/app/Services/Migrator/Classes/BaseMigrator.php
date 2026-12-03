@@ -1616,13 +1616,18 @@ abstract class BaseMigrator
     {
         if (!wpFluent()->table('fluentform_forms')->find($fluentFormId)) {
             wp_send_json_error([
-                'message' => __("Could not find form ,please import again", 'fluentform')
+                'message' => __('Could not find form ,please import again', 'fluentform'),
+            ], 422);
+        }
+        if (!$this->isImportedFrom($fluentFormId, $importFormId)) {
+            wp_send_json_error([
+                'message' => __('Entries can only be imported into the form that was migrated from this source form.', 'fluentform'),
             ], 422);
         }
         $entries = $this->getEntries($importFormId);
         if (!is_array($entries) || empty($entries)) {
             wp_send_json([
-                'message' => "No Entries Found",
+                'message' => 'No Entries Found',
             ], 200);
             return;
         }
@@ -1687,6 +1692,27 @@ abstract class BaseMigrator
             'status'           => true
         ], 200);
 
+    }
+
+    /**
+     * Whether the migrator created this form from the given source form, per the import map.
+     *
+     * @param int        $fluentFormId
+     * @param int|string $importFormId
+     * @return bool
+     */
+    private function isImportedFrom($fluentFormId, $importFormId)
+    {
+        $importedFormMap = get_option('__ff_imorted_forms_map');
+        if (!is_array($importedFormMap) || !isset($importedFormMap[$fluentFormId])) {
+            return false;
+        }
+
+        $reference = $importedFormMap[$fluentFormId];
+        $formType = ArrayHelper::get($reference, 'form_type');
+        $sourceFormId = (string) ArrayHelper::get($reference, 'imported_form_id');
+
+        return $formType === $this->key && $sourceFormId === (string) $importFormId;
     }
 
     private function resetEntries($formId)

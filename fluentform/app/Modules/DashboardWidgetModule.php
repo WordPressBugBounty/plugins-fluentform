@@ -2,7 +2,7 @@
 
 namespace FluentForm\App\Modules;
 
-defined('ABSPATH') or die;
+defined('ABSPATH') || die;
 
 use FluentForm\App\Helpers\Helper;
 use FluentForm\App\Models\Submission;
@@ -35,7 +35,16 @@ class DashboardWidgetModule
 
         // Check cache first to avoid expensive query on every dashboard load
         $cacheKey = 'fluentform_dashboard_stats_v1';
-        $stats = $isScoped ? false : get_transient($cacheKey);
+        $cachedStats = get_transient($cacheKey);
+
+        // A pre-fix build cached a Collection object; purge it here so a scoped view
+        // (which never reaches the read below) doesn't leave it lingering in wp_options.
+        if (false !== $cachedStats && !is_array($cachedStats)) {
+            delete_transient($cacheKey);
+            $cachedStats = false;
+        }
+
+        $stats = $isScoped ? false : $cachedStats;
 
         if ($isScoped && !$allowedFormIds) {
             $stats = [];
@@ -49,16 +58,26 @@ class DashboardWidgetModule
                 wpFluent()->raw('MAX(' . $wpdb->prefix . 'fluentform_submissions.id) as max_id'),
                 wpFluent()->raw("SUM(CASE WHEN {$wpdb->prefix}fluentform_submissions.status = 'unread' THEN 1 ELSE 0 END) as unread_count"),
             ])
-                   ->join('fluentform_forms', 'fluentform_forms.id', '=', 'fluentform_submissions.form_id');
+                    ->join('fluentform_forms', 'fluentform_forms.id', '=', 'fluentform_submissions.form_id');
 
             if ($isScoped) {
                 $query->whereIn('fluentform_submissions.form_id', $allowedFormIds);
             }
 
+            // Cache a plain array, never the Collection: a serialized Collection crashes DB walkers (e.g. NS Cloner).
             $stats = $query->groupBy('fluentform_submissions.form_id')
-                   ->orderBy('max_id', 'DESC')
-                   ->limit(10)
-                   ->get();
+                    ->orderBy('max_id', 'DESC')
+                    ->limit(10)
+                    ->get()
+                    ->map(function ($row) {
+                        return (object) [
+                            'title'        => $row->title,
+                            'form_id'      => $row->form_id,
+                            'total'        => $row->total,
+                            'unread_count' => $row->unread_count,
+                        ];
+                    })
+                    ->toArray();
 
             if (!$isScoped) {
                 // Cache for 5 minutes to reduce database load
@@ -79,7 +98,7 @@ class DashboardWidgetModule
     {
         ?>
         <ul class="ff_dashboard_stats">
-            <?php foreach ($stats as $stat): ?>
+            <?php foreach ($stats as $stat) : ?>
             <li>
                 <a
                     href="<?php echo esc_url(admin_url('admin.php?page=fluent_forms&route=entries&form_id=' . $stat->form_id)); ?>">

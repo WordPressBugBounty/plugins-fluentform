@@ -46,11 +46,52 @@ class SubmissionHandlerService
         $this->prepareHandler($formId, $formDataRaw);
         $insertData = $this->handleValidation();
         if ($returnData = $this->isSpamAndSkipProcessing($insertData)) {
-            return $returnData;
+            return $this->maybeSkipSuccessEvent($returnData, true);
         }
+
+        $isSpam = 'spam' === Arr::get($insertData, 'status');
+
         $insertId = $this->insertSubmission($insertData, $formDataRaw, $formId);
 
-        return $this->processSubmissionData($insertId, $this->formData, $this->form);
+        $returnData = $this->processSubmissionData($insertId, $this->formData, $this->form);
+
+        return $this->maybeSkipSuccessEvent($returnData, $isSpam);
+    }
+
+    /**
+     * Flag the response so the browser skips the public `fluentform_form_submitted` event.
+     * Conversion tracking listens to that event, so stored spam must not count as a lead.
+     *
+     * @param array|mixed $returnData
+     * @param bool        $isSpam
+     * @return array|mixed
+     */
+    protected function maybeSkipSuccessEvent($returnData, $isSpam)
+    {
+        return static::flagSkipSuccessEvent($returnData, $isSpam, $this->form);
+    }
+
+    /**
+     * Shared by payment handlers, which send their own response before handleSubmission() returns.
+     *
+     * @param array|mixed $returnData
+     * @param bool        $isSpam
+     * @param object      $form
+     * @return array|mixed
+     */
+    public static function flagSkipSuccessEvent($returnData, $isSpam, $form)
+    {
+        if (!is_array($returnData)) {
+            return $returnData;
+        }
+
+        $skip = apply_filters('fluentform/skip_submission_success_event', (bool) $isSpam, $returnData, $form);
+
+        if ($skip) {
+            $returnData['skip_success_event'] = true;
+        }
+
+        return $returnData;
     }
 
     /**

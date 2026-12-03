@@ -1024,6 +1024,15 @@ $app->addAction('init', function () use ($app) {
     }
 });
 
+// An already-active transactions table never re-runs Transactions::migrate(), so its indexes
+// (including transaction_hash, needed for the receipt lookup) never backfill on their own.
+add_action('fluentform/maybe_scheduled_jobs', function () {
+    if (!get_option('fluentform_transactions_indexes_added')) {
+        \FluentForm\App\Modules\Payments\Migrations\Transactions::maybeAddIndexes();
+        update_option('fluentform_transactions_indexes_added', 'yes', 'no');
+    }
+});
+
 $app->addAction('fluentform/form_element_start', function ($form) use ($app) {
     $honeyPot = new \FluentForm\App\Modules\Form\HoneyPot($app);
     $honeyPot->renderHoneyPot($form);
@@ -1242,8 +1251,12 @@ add_action('enqueue_block_editor_assets', function () {
         FLUENTFORM_VERSION
     );
 
+    // Anyone who can open the block editor sees this list, Contributors included.
+    // Only published forms are safe to name here: an unpublished one already
+    // renders "Invalid Form!" on the frontend, so listing it gives nothing back.
     $forms = wpFluent()->table('fluentform_forms')
         ->select(['id', 'title'])
+        ->where('status', 'published')
         ->orderBy('id', 'DESC')
         ->get()
         ->toArray();

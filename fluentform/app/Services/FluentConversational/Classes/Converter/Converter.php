@@ -240,7 +240,7 @@ class Converter
                             $question['required'] = true;
                         }
                         
-                        $item['attributes']['value'] = self::getComponent()->replaceEditorSmartCodes(ArrayHelper::get($item, 'attributes.value'), $form);
+                        $item['attributes']['value'] = self::resolveTextValue(ArrayHelper::get($item, 'attributes.value'), $form);
                         
                         // Per-sub-field token, resolved exactly as the classic renderer
                         // does, so both renderers agree on the same saved form.
@@ -268,13 +268,13 @@ class Converter
                 //				$question['css'] = (new \FluentConversational\Form)->getSubmitBttnStyle($field);
             } elseif ('select' === $field['element']) {
                 $question['options'] = self::getAdvancedOptions($field, $form);
-                $question['placeholder'] = self::getComponent()->replaceEditorSmartCodes(ArrayHelper::get($field, 'settings.placeholder', null), $form);
+                $question['placeholder'] = self::resolveTextValue(ArrayHelper::get($field, 'settings.placeholder', null), $form);
                 $question['searchable'] = ArrayHelper::get($field, 'settings.enable_select_2');
                 $isMultiple = ArrayHelper::get($field, 'attributes.multiple', false);
                 
                 if ($isMultiple) {
                     $question['multiple'] = true;
-                    $question['placeholder'] = self::getComponent()->replaceEditorSmartCodes(ArrayHelper::get($field, 'attributes.placeholder', false), $form);
+                    $question['placeholder'] = self::resolveTextValue(ArrayHelper::get($field, 'attributes.placeholder', false), $form);
                     $maxSelection = Helper::resolveMaxSelection($field);
                     $question['max_selection'] = $maxSelection ? intval($maxSelection) : 0;
 
@@ -308,24 +308,24 @@ class Converter
                     ];
                 }
                 $question['options'] = $options;
-                $question['placeholder'] = self::getComponent()->replaceEditorSmartCodes(ArrayHelper::get($field, 'attributes.placeholder', null), $form);
+                $question['placeholder'] = self::resolveTextValue(ArrayHelper::get($field, 'attributes.placeholder', null), $form);
                 $question['searchable'] = ArrayHelper::get($field, 'settings.enable_select_2');
             } elseif ('dynamic_field' === $field['element']) {
                 $dynamicFetchValue = 'yes' == ArrayHelper::get($field, 'settings.dynamic_fetch');
                 if ($dynamicFetchValue) {
                     $field = apply_filters('fluentform/dynamic_field_re_fetch_result_and_resolve_value', $field, $form->id);
-                    $question['answer'] = self::getComponent()->replaceEditorSmartCodes(ArrayHelper::get($field, 'attributes.value'), $form);
+                    $question['answer'] = self::resolveTextValue(ArrayHelper::get($field, 'attributes.value'), $form);
                 }
                 $type = ArrayHelper::get($field, 'settings.field_type', 'select');
                 if (in_array($type, ['checkbox', 'radio'])) {
                     $question['type'] = 'FlowFormMultipleChoiceType';
-                    $question['options'] = self::getAdvancedOptions($field, $form);
+                    $question['options'] = self::getAdvancedOptions($field, $form, false);
                     if ('checkbox' == $type) {
                         $question['multiple'] = true;
                     }
                 } elseif (in_array($type, ['select', 'multi_select'])) {
                     $question['type'] = 'FlowFormDropdownType';
-                    $question['options'] = self::getAdvancedOptions($field, $form);
+                    $question['options'] = self::getAdvancedOptions($field, $form, false);
                     $question['searchable'] = ArrayHelper::get($field, 'settings.enable_select_2');
                     $question['multiple'] = ArrayHelper::isTrue($field, 'attributes.multiple');
                 } else {
@@ -634,6 +634,14 @@ class Converter
                     }
                     
                     $paymentSummaryText = PaymentHelper::getPaymentSummaryText($option, $form->id, $currency, false);
+
+                    // The conversational bundle reads signup_fee and trial_days without their on/off switches.
+                    if (!PaymentHelper::planHasSignupFee($option)) {
+                        $option['signup_fee'] = 0;
+                    }
+                    if (!PaymentHelper::planHasTrial($option)) {
+                        $option['trial_days'] = 0;
+                    }
                     
                     $planValue = 'single' == $type ? $option['subscription_amount'] : $index;
                     
@@ -722,8 +730,9 @@ class Converter
                 $question['options'] = [];
                 $question['paymentMethods'] = [];
                 
+                $siteActiveMethods = PaymentHelper::getSiteActivePaymentMethods();
                 foreach ($field['settings']['payment_methods'] as $methodName => $paymentMethod) {
-                    if ('yes' === $paymentMethod['enabled']) {
+                    if ('yes' === $paymentMethod['enabled'] && isset($siteActiveMethods[$methodName])) {
                         $question['options'][] = [
                             'label' => self::getComponent()->replaceEditorSmartCodes($paymentMethod['settings']['option_label']['value'], $form),
                             'value' => $paymentMethod['method_value'],
@@ -986,7 +995,7 @@ class Converter
             'ff_input_type'   => ArrayHelper::get($field, 'element'),
             'container_class' => ArrayHelper::get($field, 'settings.container_class'),
             'autocomplete'    => ArrayHelper::get(AutocompleteTokens::normalizeAttributes((array) ArrayHelper::get($field, 'attributes', [])), 'autocomplete'),
-            'placeholder'     => self::getComponent()->replaceEditorSmartCodes(ArrayHelper::get($field, 'attributes.placeholder'), $form),
+            'placeholder'     => self::resolveTextValue(ArrayHelper::get($field, 'attributes.placeholder'), $form),
             'maxLength'       => ArrayHelper::get($field, 'attributes.maxlength'),
             'required'        => ArrayHelper::get($validationsRules, 'required.value'),
             'requiredMsg'     => ArrayHelper::get($validationsRules, 'required.message'),
@@ -1220,10 +1229,33 @@ class Converter
         return $options;
     }
     
+    /**
+     * Resolve SmartCodes in a value the conversational app shows as plain text: an answer,
+     * a sub-field value or a placeholder.
+     *
+     * The bracket and brace entities only protect form HTML from a later do_shortcode() or
+     * SmartCode pass. This data is printed with the page scripts, outside the content those
+     * passes scan, and the app never decodes entities, so visitors would see the raw codes.
+     * Other entities stay: they keep their old behaviour.
+     *
+     * @param mixed     $value
+     * @param \stdClass $form
+     * @return mixed
+     */
+    protected static function resolveTextValue($value, $form)
+    {
+        $resolved = self::getComponent()->replaceEditorSmartCodes($value, $form);
+        if (!is_string($resolved)) {
+            return $resolved;
+        }
+
+        return str_replace(['&#x5B;', '&#x5D;', '&#123;', '&#125;'], ['[', ']', '{', '}'], $resolved);
+    }
+
     public static function setDefaultValue($value, $field, $form)
     {
         if ($dynamicValue = ArrayHelper::get($field, 'settings.dynamic_default_value')) {
-            $dynamicVal = self::getComponent()->replaceEditorSmartCodes($dynamicValue, $form);
+            $dynamicVal = self::resolveTextValue($dynamicValue, $form);
             
             $element = $field['element'];
             
@@ -1243,7 +1275,7 @@ class Converter
         }
 
         if (is_string($value)) {
-            return self::getComponent()->replaceEditorSmartCodes($value, $form);
+            return self::resolveTextValue($value, $form);
         }
         
         return $value;
@@ -1310,9 +1342,23 @@ class Converter
         });
     }
     
-    private static function getAdvancedOptions($field, $form)
+    /**
+     * Options for a choice question.
+     *
+     * @param array     $field
+     * @param \stdClass $form
+     * @param bool      $parseSmartCodes False for Dynamic Field options: they come from stored
+     *                                   data such as earlier submissions, so a {...} in them is
+     *                                   visitor text, not an author's SmartCode.
+     * @return array
+     */
+    private static function getAdvancedOptions($field, $form, $parseSmartCodes = true)
     {
         $options = ArrayHelper::get($field, 'settings.advanced_options', []);
+
+        if (!$parseSmartCodes) {
+            return self::maybeShuffleOptions($options, $field);
+        }
 
         foreach ($options as &$option) {
             if (\FluentForm\App\Helpers\Helper::isOptionGroup($option)) {
@@ -1327,11 +1373,16 @@ class Converter
             $option['label'] = self::getComponent()->replaceEditorSmartCodes($option['label'], $form);
         }
         unset($option);
-        
+
+        return self::maybeShuffleOptions($options, $field);
+    }
+
+    private static function maybeShuffleOptions($options, $field)
+    {
         if ($options && 'yes' == ArrayHelper::get($field, 'settings.randomize_options')) {
             shuffle($options);
         }
-        
+
         return $options;
     }
 

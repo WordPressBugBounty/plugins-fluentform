@@ -362,7 +362,11 @@ abstract class BaseProcessor
                 );
                 $this->setMetaData('is_form_action_fired', 'yes');
             }
-            return $returnData;
+            return SubmissionHandlerService::flagSkipSuccessEvent(
+                $returnData,
+                'spam' === $submission->status,
+                $this->getForm()
+            );
 
         } catch (\Exception $e) {
             return [
@@ -699,19 +703,90 @@ abstract class BaseProcessor
         }
     }
 
+    /**
+     * Sign in the user a gateway webhook registered, on the payer's own return only.
+     * The flag is spent on that first return, whether or not it signs anyone in.
+     *
+     * @param int    $loginId
+     * @param object $submission
+     * @return void
+     */
     private function maybeAutoLogin($loginId, $submission)
     {
-        if (is_user_logged_in() || !$loginId) {
+        // The entry_uid return link is shareable, so it never signs anyone in.
+        if (!$this->isReturnFromPayer($submission)) {
             return;
         }
-        if ($loginId != $submission->user_id) {
+
+        $isFresh = $this->isAutoLoginFlagFresh($submission);
+        $this->deleteMetaData('_make_auto_login');
+
+        if (!$isFresh || is_user_logged_in() || !$loginId || $loginId != $submission->user_id) {
             return;
         }
 
         wp_clear_auth_cookie();
         wp_set_current_user($loginId);
         wp_set_auth_cookie($loginId);
-        $this->deleteMetaData('_make_auto_login');
+    }
+
+    /**
+     * Whether the request carries a transaction hash of this submission.
+     *
+     * @param object $submission
+     * @return bool
+     */
+    private function isReturnFromPayer($submission)
+    {
+        $requestHash = sanitize_text_field(wpFluentForm('request')->get('transaction_hash', ''));
+        if (!$requestHash) {
+            return false;
+        }
+
+        $transaction = wpFluent()->table('fluentform_transactions')
+            ->where('submission_id', $submission->id)
+            ->where('transaction_hash', $requestHash)
+            ->first();
+
+        // The column collation is case-insensitive.
+        return $transaction && hash_equals((string) $transaction->transaction_hash, $requestHash);
+    }
+
+    /**
+     * Whether the auto-login flag was set within the allowed window.
+     *
+     * @param object $submission
+     * @return bool
+     */
+    private function isAutoLoginFlagFresh($submission)
+    {
+        $flag = wpFluent()->table('fluentform_submission_meta')
+            ->where('response_id', $submission->id)
+            ->where('meta_key', '_make_auto_login')
+            ->first();
+
+        if (!$flag) {
+            return false;
+        }
+
+        $setAt = $flag->updated_at ? $flag->updated_at : $flag->created_at;
+        if (!$setAt) {
+            return false;
+        }
+
+        /**
+         * Seconds after the gateway webhook registers the payer in which their return still signs them in.
+         *
+         * @param int    $ttl        Default 30 minutes.
+         * @param object $submission The paid submission.
+         */
+        $ttl = (int) apply_filters('fluentform/payment_auto_login_ttl', 30 * MINUTE_IN_SECONDS, $submission);
+
+        // Meta rows are stamped in site time.
+        $age = strtotime(current_time('mysql')) - strtotime($setAt);
+
+        // A timezone or DST change can leave the stamp in the future.
+        return $age >= 0 && $age <= $ttl;
     }
 
     public function getAmountTotal()

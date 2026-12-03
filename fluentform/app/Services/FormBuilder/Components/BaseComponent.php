@@ -108,7 +108,12 @@ class BaseComponent
                 $defaultValues = array_map('trim', $defaultValues);
             }
         }
-        return $defaultValues;
+
+        // Only compared with option values, never printed, so compare the plain text: the
+        // resolved value is HTML-escaped and bracket-encoded for output.
+        return array_map(function ($value) {
+            return is_string($value) ? html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8') : $value;
+        }, $defaultValues);
     }
 
     /**

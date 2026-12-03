@@ -129,6 +129,7 @@ $router->prefix('mcp')->withPolicy('GlobalSettingsPolicy')->group(function ($rou
     $router->get('status', 'McpSettingsController@status');
     $router->post('toggle', 'McpSettingsController@toggle');
     $router->post('install-adapter', 'McpSettingsController@installAdapter');
+    $router->post('hub-enable', 'McpSettingsController@enableHub');
     $router->get('config-snippets', 'McpSettingsController@getConfigSnippets');
 });
 /*

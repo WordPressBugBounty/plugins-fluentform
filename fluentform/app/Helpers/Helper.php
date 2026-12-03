@@ -58,6 +58,22 @@ class Helper
     }
 
     /**
+     * Encode [ and ] so a value cannot form a shortcode when its output is scanned again.
+     *
+     * A block or page builder renders before core's do_shortcode() scans the same content.
+     * Hex entities, because core's unescape_invalid_shortcodes() turns &#91; and &#93; back into
+     * brackets; a value that already holds those decimal forms is rewritten to hex for the same reason.
+     *
+     * @param string $value
+     *
+     * @return string
+     */
+    public static function encodeShortcodeBrackets($value)
+    {
+        return str_replace(['[', ']', '&#91;', '&#93;'], ['&#x5B;', '&#x5D;', '&#x5B;', '&#x5D;'], (string) $value);
+    }
+
+    /**
      * Flatten a request value into a plain, printable string.
      *
      * Request values are string or array. Walks nested arrays so a crafted

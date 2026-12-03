@@ -19,8 +19,7 @@ class Subscription extends BaseFieldManager
         $title = 'Subscription Field',
         $tags = ['custom', 'payment', 'donation', 'subscription'],
         $position = 'payments'
-    )
-    {
+    ) {
         parent::__construct(
             $key,
             $title,
@@ -60,7 +59,7 @@ class Subscription extends BaseFieldManager
         add_filter('fluentform/white_listed_fields', [$this, 'addWhiteListedFields'], 10, 2);
     }
 
-    function getComponent()
+    public function getComponent()
     {
         return array(
             'index'          => 8,
@@ -68,7 +67,7 @@ class Subscription extends BaseFieldManager
             'attributes'     => array(
                 'type'  => 'single', // single|multiple
                 'name'  => 'payment_input',
-                'value' => '10'
+                'value' => '10',
             ),
             'settings'       => array(
                 'container_class'      => '',
@@ -81,20 +80,20 @@ class Subscription extends BaseFieldManager
                 'selection_type'       => 'radio',
                 'subscription_options' => [
                     [
-                        "bill_times"            => 0,
-                        "billing_interval"      => "month",
-                        "has_signup_fee"        => "no",
-                        "has_trial_days"        => "no",
-                        "is_default"            => "yes",
-                        "name"                  => __("Monthly Plan", 'fluentform'),
-                        "plan_features"         => [],
-                        "signup_fee"            => 0,
-                        "subscription_amount"   => 9.99,
-                        "trial_days"            => 0,
-                        "has_end_date"          => "no",
-                        "subscription_end_date" => "",
-                        "expire_behavior"       => "show_error",
-                    ]
+                        'bill_times'            => 0,
+                        'billing_interval'      => 'month',
+                        'has_signup_fee'        => 'no',
+                        'has_trial_days'        => 'no',
+                        'is_default'            => 'yes',
+                        'name'                  => __('Monthly Plan', 'fluentform'),
+                        'plan_features'         => [],
+                        'signup_fee'            => 0,
+                        'subscription_amount'   => 9.99,
+                        'trial_days'            => 0,
+                        'has_end_date'          => 'no',
+                        'subscription_end_date' => '',
+                        'expire_behavior'       => 'show_error',
+                    ],
                 ],
                 'price_label'          => __('Price:', 'fluentform'),
                 'enable_quantity'      => false,
@@ -115,8 +114,8 @@ class Subscription extends BaseFieldManager
                 'title'      => __('Subscription', 'fluentform'),
                 'icon_class' => 'ff-edit-shopping-cart',
                 'element'    => 'input-radio',
-                'template'   => 'inputSubscriptionPayment'
-            )
+                'template'   => 'inputSubscriptionPayment',
+            ),
         );
     }
 
@@ -139,15 +138,15 @@ class Subscription extends BaseFieldManager
             'help_message',
             'name',
             'layout_class',
-            'conditional_logics'
+            'conditional_logics',
         ];
     }
 
-    function render($data, $form)
+    public function render($data, $form)
     {
         $type = ArrayHelper::get($data, 'attributes.type');
 
-        if ($type == 'single') {
+        if ('single' == $type) {
             $this->renderSingleItem($data, $form);
             return '';
         }
@@ -167,7 +166,7 @@ class Subscription extends BaseFieldManager
             'fluentform_rendering_field_data_' . $elementName,
             [
                 $data,
-                $form
+                $form,
             ],
             FLUENTFORM_FRAMEWORK_UPGRADE,
             'fluentform/rendering_field_data_' . $elementName,
@@ -204,11 +203,11 @@ class Subscription extends BaseFieldManager
 
         $itemInputAttributes = wp_parse_args($billingAttributes, $inputAttributes);
 
-        $elMarkup = "<input " . $this->buildAttributes($itemInputAttributes, $form) . ">";
+        $elMarkup = '<input ' . $this->buildAttributes($itemInputAttributes, $form) . '>';
 
         if ($isCustomAmount) {
             $plan['user_input_label'] = ArrayHelper::get($plan, 'user_input_label');
-            $plan['user_input_label'] = $plan['user_input_label'] ?: ArrayHelper::get($data, 'settings.label');
+            $plan['user_input_label'] = $plan['user_input_label'] ? $plan['user_input_label'] : ArrayHelper::get($data, 'settings.label');
 
             $elMarkup = $this->makeCustomInputHtml($data, $plan, 'hidden', $elMarkup);
 
@@ -226,7 +225,7 @@ class Subscription extends BaseFieldManager
             [
                 $html,
                 $data,
-                $form
+                $form,
             ],
             FLUENTFORM_FRAMEWORK_UPGRADE,
             'fluentform/rendering_field_html_' . $elementName,
@@ -240,12 +239,12 @@ class Subscription extends BaseFieldManager
     public function renderMultiProduct($data, $form)
     {
         $elementName = $data['element'];
-    
+
         $data = apply_filters_deprecated(
             'fluentform_rendering_field_data_' . $elementName,
             [
                 $data,
-                $form
+                $form,
             ],
             FLUENTFORM_FRAMEWORK_UPGRADE,
             'fluentform/rendering_field_data_' . $elementName,
@@ -272,10 +271,10 @@ class Subscription extends BaseFieldManager
         $data['settings']['container_class'] .= ' ff_subs_selections';
 
         $isSmartUi = false;
-        if ($type == 'radio') {
+        if ('radio' == $type) {
             $layoutClass = ArrayHelper::get($data, 'settings.layout_class');
 
-            if ($layoutClass == 'ff_list_buttons') {
+            if ('ff_list_buttons' == $layoutClass) {
                 $isSmartUi = true;
             }
 
@@ -294,7 +293,7 @@ class Subscription extends BaseFieldManager
         $customAmountMarkup = '';
         $firstTabIndex = \FluentForm\App\Helpers\Helper::getNextTabIndex();
 
-        if ($type === 'select') {
+        if ('select' === $type) {
             $selectAtts = [
                 'name'                   => $data['attributes']['name'],
                 'class'                  => 'ff-el-form-control ff_subscription_item ff_payment_item',
@@ -336,10 +335,10 @@ class Subscription extends BaseFieldManager
 
             $billingAttributes = $this->getPlanInputAttributes($pricingPlan);
 
-            if ($type === 'select') {
+            if ('select' === $type) {
                 $optionAtts = array_merge($billingAttributes, [
                     'value'    => $index,
-                    'selected' => $isDefaultPlan
+                    'selected' => $isDefaultPlan,
                 ]);
                 $optionAtts = $this->buildAttributes($optionAtts, $form);
 
@@ -378,7 +377,7 @@ class Subscription extends BaseFieldManager
 
                 $elMarkup .= "<div class='" . esc_attr($parentClass) . "'>";
                 $elMarkup .= "<label class='ff-el-form-check-label' for='{$id}'><input {$atts} id='{$id}'>" . $labelHtml . '</label>';
-                $elMarkup .= "</div>";
+                $elMarkup .= '</div>';
             }
 
             if ($isCustomAmount) {
@@ -391,7 +390,7 @@ class Subscription extends BaseFieldManager
             }
         }
 
-        if ($type === 'select') {
+        if ('select' === $type) {
             $elMarkup .= '</select>';
         }
 
@@ -406,7 +405,7 @@ class Subscription extends BaseFieldManager
             [
                 $html,
                 $data,
-                $form
+                $form,
             ],
             FLUENTFORM_FRAMEWORK_UPGRADE,
             'fluentform/rendering_field_html_' . $elementName,
@@ -440,31 +439,25 @@ class Subscription extends BaseFieldManager
         }
 
         return [
-            'data-subscription_amount' => $subscriptionAmount ?: 0,
+            'data-subscription_amount' => $subscriptionAmount ? $subscriptionAmount : 0,
             'data-billing_interval'    => $plan['billing_interval'],
-            'data-price'               => $currentBillableAmount ?: 0,
-            'data-payment_value'       => $currentBillableAmount ?: 0,
-            'data-initial_amount'      => $initialAmount ?: 0,
+            'data-price'               => $currentBillableAmount ? $currentBillableAmount : 0,
+            'data-payment_value'       => $currentBillableAmount ? $currentBillableAmount : 0,
+            'data-initial_amount'      => $initialAmount ? $initialAmount : 0,
             'data-signup_fee'          => $signupFee,
             'data-trial_days'          => $trialDays,
-            'data-plan_name' => esc_attr($plan['name'])
+            'data-plan_name' => esc_attr($plan['name']),
         ];
     }
 
     private function hasTrial($plan)
     {
-        $hasTrial = ArrayHelper::get($plan, 'has_trial_days') == 'yes';
-        $trialDays = ArrayHelper::get($plan, 'trial_days');
-
-        return $hasTrial && $trialDays;
+        return PaymentHelper::planHasTrial($plan);
     }
 
     private function hasSignupFee($plan)
     {
-        $hasSignup = ArrayHelper::get($plan, 'has_signup_fee') == 'yes';
-        $signUpFee = ArrayHelper::get($plan, 'signup_fee');
-
-        return $hasSignup && $signUpFee;
+        return PaymentHelper::planHasSignupFee($plan);
     }
 
     private function makeCustomInputHtml($field, $plan, $parentInputType, $markup)
@@ -487,14 +480,14 @@ class Subscription extends BaseFieldManager
             'data-parent_input_name' => $field['attributes']['name'],
             'data-parent_input_type' => $parentInputType,
             'data-plan_index'        => $plan['index'],
-            'data-plan_trial_days'   => ArrayHelper::get($plan, 'trial_days', 0)
+            'data-plan_trial_days'   => ArrayHelper::get($plan, 'trial_days', 0),
         ]);
 
         $class = $isDefault ? '' : 'hidden_field';
-        $style = $parentInputType === 'hidden' ? '' : "style='margin-top: 5px'";
+        $style = 'hidden' === $parentInputType ? '' : "style='margin-top: 5px'";
         $markup .= "<div class='ff-custom-user-input-wrapper ff-custom-user-input-wrapper-{$escapedPlanIndex} {$class}' {$style}>";
 
-        if ($parentInputType !== 'hidden') {
+        if ('hidden' !== $parentInputType) {
             $customLabel = fluentform_sanitize_html(ArrayHelper::get($plan, 'user_input_label'));
             $markup .= "<label class='ff-el-form-check-label' for='{$escapedHtmlID}'>{$customLabel}</label>";
         }
@@ -509,7 +502,7 @@ class Subscription extends BaseFieldManager
     {
         $form = \FluentForm\App\Models\Form::find($formId);
         if (!$form->has_payment) {
-          return $whiteListedFields;
+            return $whiteListedFields;
         }
         $inputs = FormFieldsParser::getInputsByElementTypes($form, ['subscription_payment_component'], ['settings', 'attributes']);
         $customInputNames = [];
@@ -520,7 +513,7 @@ class Subscription extends BaseFieldManager
                 if (ArrayHelper::get($plan, 'user_input') === 'yes') {
                     $customInputNames[] = ArrayHelper::get($subscriptionInput, 'attributes.name') . '_custom_' . $index;
                 }
-                $index++;
+                ++$index;
             }
         }
         return array_merge($whiteListedFields, $customInputNames);

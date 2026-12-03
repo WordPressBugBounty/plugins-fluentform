@@ -537,6 +537,9 @@ class ContactForm7Migrator extends BaseMigrator
     {
         if (class_exists('Flamingo_Inbound_Message')) {
             $post = get_post($formId);
+            if (!$post || 'wpcf7_contact_form' !== $post->post_type) {
+                return [];
+            }
             $formName = $post->post_name;
             $allPosts = \Flamingo_Inbound_Message::find(['channel' => $formName]);
             $entries = [];

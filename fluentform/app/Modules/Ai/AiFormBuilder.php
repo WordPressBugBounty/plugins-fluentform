@@ -171,6 +171,30 @@ class AiFormBuilder extends FormService
         return $this->allDefaultFields;
     }
 
+    /**
+     * Restore any default dict-shaped settings key (e.g. validation_rules,
+     * phone_country_list) the AI/MCP reply only partially supplied. A shallow
+     * merge wholesale-replaces such a key, dropping sibling defaults the
+     * editor still depends on. List-shaped defaults (e.g. advanced_options)
+     * are left on the existing replace behavior so a shorter caller-supplied
+     * list isn't padded back out with phantom default entries.
+     *
+     * @param array $defaults The matched element/sub-field's own settings.
+     * @param array $merged   The already shallow-merged settings, by reference.
+     */
+    protected function backfillDictDefaults($defaults, &$merged)
+    {
+        foreach ($defaults as $key => $defaultValue) {
+            if (!is_array($defaultValue) || !Arr::isAssoc($defaultValue)) {
+                continue;
+            }
+            if (!isset($merged[$key]) || !is_array($merged[$key]) || !Arr::isAssoc($merged[$key])) {
+                continue;
+            }
+            Arr::mergeMissing($defaultValue, $merged[$key]);
+        }
+    }
+
     protected function processField($element, $field, $allFields)
     {
         if ('container' == $element) {
@@ -190,6 +214,7 @@ class AiFormBuilder extends FormService
                 }
             }
             $formatField['settings'] = wp_parse_args($settings, $matchedField['settings']);
+            $this->backfillDictDefaults($matchedField['settings'], $formatField['settings']);
         }
         if ($attributes = Arr::get($field, 'attributes')) {
             $formatField['attributes'] = wp_parse_args($attributes, $matchedField['attributes']);
@@ -229,7 +254,9 @@ class AiFormBuilder extends FormService
                     $field['attributes'] = wp_parse_args($targetAttributes, $field['attributes']);
                 }
                 if ($targetSettings = Arr::get($fields, "$name.settings")) {
-                    $field['settings'] = wp_parse_args($targetSettings, $field['settings']);
+                    $defaultSubSettings = $field['settings'];
+                    $field['settings'] = wp_parse_args($targetSettings, $defaultSubSettings);
+                    $this->backfillDictDefaults($defaultSubSettings, $field['settings']);
                 }
             }
         }

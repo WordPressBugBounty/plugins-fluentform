@@ -14,7 +14,9 @@ use FluentForm\Framework\Helpers\ArrayHelper;
 use FluentForm\App\Modules\Payments\PaymentHelper;
 use FluentForm\App\Modules\Payments\PaymentMethods\BaseProcessor;
 use FluentForm\App\Modules\Payments\PaymentMethods\Stripe\API\CheckoutSession;
+use FluentForm\App\Modules\Payments\PaymentMethods\Stripe\API\ApiRequest;
 use FluentForm\App\Modules\Payments\PaymentMethods\Stripe\API\Plan;
+use FluentForm\App\Services\Form\SubmissionHandlerService;
 
 class StripeProcessor extends BaseProcessor
 {
@@ -219,7 +221,7 @@ class StripeProcessor extends BaseProcessor
         ];
         do_action('fluentform/log_data', $logData);
 
-        wp_send_json_success([
+        $responseData = SubmissionHandlerService::flagSkipSuccessEvent([
             'nextAction' => 'payment',
             'actionName' => 'stripeRedirectToCheckout',
             'sessionId'  => $session->id,
@@ -227,7 +229,9 @@ class StripeProcessor extends BaseProcessor
             'result'     => [
                 'insert_id' => $submission->id
             ]
-        ], 200);
+        ], 'spam' === $submission->status, $form);
+
+        wp_send_json_success($responseData, 200);
     }
 
     protected function calculateApplicationFeeAmount($paymentTotal, $currency)
@@ -401,9 +405,32 @@ class StripeProcessor extends BaseProcessor
 
     public function processStripeSession($session, $submission, $transaction)
     {
+        global $wpdb;
+        $lock = 'ff_stripe_' . md5($wpdb->prefix . 'submission|' . $submission->id);
+        if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock)) !== 1) {
+            return $this->pendingPaymentData($submission) + ['stripe_settlement_retry' => true];
+        }
+        try {
+            $currentSubmission = Submission::find($submission->id);
+            $currentTransaction = Transaction::find($transaction->id);
+            if (!$currentSubmission || !$currentTransaction) {
+                return $this->pendingPaymentData($submission);
+            }
+            $this->submission = null;
+            return $this->processLockedStripeSession($session, $currentSubmission, $currentTransaction);
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+
+    private function processLockedStripeSession($session, $submission, $transaction)
+    {
         $this->setSubmissionId($submission->id);
 
         if ($transaction->status == 'paid' && $submission->payment_status == 'paid') {
+            if ('unconfirmed' === ($submission->status ?? '') && $this->getMetaData('_double_optin_hash')) {
+                return $this->settledDisplayData($submission);
+            }
             return $this->getReturnData();
         }
 
@@ -413,6 +440,18 @@ class StripeProcessor extends BaseProcessor
 
         $invoice = empty($session->subscription->latest_invoice) ? $session : $session->subscription->latest_invoice;
 
+        $manual = 'onetime' === $transaction->transaction_type
+            && ('requires_capture' === $transaction->status || self::usesManualCapture($invoice->payment_intent ?? null));
+        if ($manual && 'requires_capture' === ($invoice->payment_intent->status ?? '')) {
+            ApiRequest::set_secret_key(StripeSettings::getSecretKey($submission->form_id));
+            $intent = ApiRequest::request([], 'payment_intents/' . $invoice->payment_intent->id, 'GET');
+            if (!$intent || is_wp_error($intent) || $intent->id !== $invoice->payment_intent->id
+                || strtolower($intent->currency) !== strtolower($transaction->currency)) {
+                return $this->settlementRetryData($submission);
+            }
+            $invoice->payment_intent = $intent;
+        }
+
         // was: intent only; a $0 invoice has none, so the invoice decides
         $paymentStatus = $this->getIntentSuccessName($invoice->payment_intent, $invoice);
 
@@ -421,12 +460,11 @@ class StripeProcessor extends BaseProcessor
             // do NOT run success processing (status->paid, subscription activation,
             // fulfillment, action firing). Leave the status as-is so a later webhook can
             // still settle it, and return display data only.
-            return [
-                'insert_id' => $submission->id,
-                'result'    => false,
-                'title'     => __('Payment Pending', 'fluentform'),
-                'error'     => __('Your payment is being processed and hasn\'t been confirmed yet. You\'ll receive a confirmation once it completes.', 'fluentform'),
-            ];
+            return $this->pendingPaymentData($submission);
+        }
+
+        if ($manual && 'paid' === $paymentStatus) {
+            return $this->settleManualSession($invoice, $submission, $transaction);
         }
 
         // was: an unconditional write; a refund recorded after the check above was overwritten with paid
@@ -451,11 +489,116 @@ class StripeProcessor extends BaseProcessor
             return $this->reversedDisplayData($submission);
         }
 
+        if ('requires_capture' === $paymentStatus && 'onetime' === $transaction->transaction_type) {
+            $this->recalculatePaidTotal();
+            return $this->pendingPaymentData($submission);
+        }
+
         $returnData = $this->completePaymentSubmission(false);
         $this->recalculatePaidTotal();
         $returnData['is_new'] = $this->getMetaData('is_form_action_fired') === 'yes';
 
         return $returnData;
+    }
+
+    private function settleManualSession($invoice, $submission, $transaction)
+    {
+        $committed = false;
+        $settled = false;
+        $previousMarker = $this->getMetaData('is_form_action_fired');
+        try {
+            wpFluent()->transaction(function () use ($invoice, &$submission, &$transaction, &$settled) {
+                $currentSubmission = Submission::lockForUpdate()->find($submission->id);
+                $currentTransaction = Transaction::lockForUpdate()->find($transaction->id);
+                if (!$currentSubmission || !$currentTransaction
+                    || !in_array($currentSubmission->payment_status, ['pending', 'requires_capture'], true)
+                    || !in_array($currentTransaction->status, ['pending', 'requires_capture'], true)) {
+                    return;
+                }
+                $submission = $currentSubmission;
+                $transaction = $currentTransaction;
+                $this->submission = null;
+                if (!$this->changeSubmissionPaymentStatusUnlessReversed('paid')
+                    || !$this->processOneTimeSuccess($invoice, $transaction, 'paid')) {
+                    throw new \RuntimeException('Payment settlement temporarily unavailable');
+                }
+                $this->recalculatePaidTotal();
+                $settled = true;
+            });
+            if (!$settled) {
+                $this->submission = null;
+                $current = Submission::find($submission->id);
+                if ($current && 'paid' === $current->payment_status) {
+                    return $this->settledDisplayData($current);
+                }
+                return $this->pendingPaymentData($submission);
+            }
+            $committed = true;
+            // Supported form consumers (e.g. Double Opt-in) may send a response and exit here.
+            // Their state and the financial settlement must already be committed.
+            $currentSubmission = $this->getSubmission();
+            if ('unconfirmed' === ($currentSubmission->status ?? '') && $this->getMetaData('_double_optin_hash')) {
+                return $this->settledDisplayData($currentSubmission);
+            }
+            $result = $this->completePaymentSubmission(false);
+            if (is_wp_error($result) || !empty($result['error'])) {
+                throw new \RuntimeException('Payment settlement temporarily unavailable');
+            }
+            return $result;
+        } catch (\Throwable $error) {
+            // Completed actions remain authoritative when later confirmation rendering fails.
+            if ($committed && 'yes' !== $previousMarker && 'yes' !== $this->getMetaData('is_form_action_fired')) {
+                wpFluent()->transaction(function () use ($submission, $transaction, $previousMarker) {
+                    $currentSubmission = Submission::lockForUpdate()->find($submission->id);
+                    $currentTransaction = Transaction::lockForUpdate()->find($transaction->id);
+                    if (!$currentSubmission || !$currentTransaction || 'paid' !== $currentSubmission->payment_status
+                        || 'paid' !== $currentTransaction->status) {
+                        return;
+                    }
+                    $this->changeSubmissionPaymentStatusUnlessReversed('requires_capture');
+                    $this->changeTransactionStatusUnlessReversed($transaction->id, 'requires_capture');
+                    $this->updateTransaction($transaction->id, [
+                        'payment_total' => $transaction->payment_total,
+                        'charge_id' => $transaction->charge_id,
+                        'payment_note' => $transaction->payment_note ?? null,
+                    ]);
+                    if ('yes' !== $previousMarker) {
+                        $this->deleteMetaData('is_form_action_fired');
+                    }
+                    $this->recalculatePaidTotal();
+                });
+            }
+            $this->submission = null;
+            return $this->settlementRetryData($submission);
+        }
+    }
+
+    private function settlementRetryData($submission)
+    {
+        return $this->pendingPaymentData($submission) + ['stripe_settlement_retry' => true];
+    }
+
+    private function settledDisplayData($submission)
+    {
+        $formData = $submission->response;
+        if (is_string($formData)) {
+            $formData = json_decode($formData, true);
+        }
+        return [
+            'insert_id' => $submission->id,
+            'result' => (new SubmissionHandlerService())->getReturnData($submission->id, $this->getForm(), is_array($formData) ? $formData : []),
+            'error' => '',
+        ];
+    }
+
+    private function pendingPaymentData($submission)
+    {
+        return [
+            'insert_id' => $submission->id,
+            'result'    => false,
+            'title'     => __('Payment Pending', 'fluentform'),
+            'error'     => __('Your payment is being processed and hasn\'t been confirmed yet. You\'ll receive a confirmation once it completes.', 'fluentform'),
+        ];
     }
 
     /**
@@ -491,6 +634,15 @@ class StripeProcessor extends BaseProcessor
         }
 
         return false;
+    }
+
+    public static function usesManualCapture($intent, $charge = null)
+    {
+        // Stripe allows the selected method to override the intent-wide capture mode.
+        $charge = $charge ?? $intent->charges->data[0] ?? $intent->latest_charge ?? null;
+        $type = $charge->payment_method_details->type ?? $intent->payment_method->type ?? null;
+        $captureMethod = $type ? ($intent->payment_method_options->{$type}->capture_method ?? null) : null;
+        return 'manual' === ($captureMethod ?? $intent->capture_method ?? null);
     }
 
     protected function getDescriptor($title)
@@ -682,6 +834,14 @@ class StripeProcessor extends BaseProcessor
                 $updateData['charge_id'] = $invoice->id;
                 $updateData['payment_note'] = maybe_serialize($invoice);
                 $updateData['payment_total'] = 0;
+            } elseif ('onetime' === $transaction->transaction_type
+                && ('requires_capture' === $transaction->status || self::usesManualCapture($invoice->payment_intent ?? null))
+                && 'paid' === $paymentStatus && isset($invoice->payment_intent->amount_received)) {
+                // A captured return can precede the Charge webhook, including a final partial capture.
+                $updateData['payment_total'] = (int) $invoice->payment_intent->amount_received;
+                if (PaymentHelper::isZeroDecimal($transaction->currency)) {
+                    $updateData['payment_total'] *= 100;
+                }
             }
 
             $updateData = array_merge($updateData, $this->retrieveCustomerDetailsFromInvoice($invoice));
@@ -752,10 +912,12 @@ class StripeProcessor extends BaseProcessor
                     $invoice->customer_name : ''
                 );
 
-            $customer = array_merge($customer, [
-                'payer_email' => $invoice->customer_email,
-                'payer_name'  => $customerName,
-            ]);
+            if (!empty($invoice->customer_email)) {
+                $customer['payer_email'] = $invoice->customer_email;
+            }
+            if ('' !== $customerName) {
+                $customer['payer_name'] = $customerName;
+            }
         }
 
         return $customer;

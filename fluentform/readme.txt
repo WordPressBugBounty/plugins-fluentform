@@ -1,10 +1,10 @@
 === Fluent Forms – Customizable Contact Forms, Survey, Quiz, & Conversational Form Builder ===
 Contributors: techjewel,adreastrian,heera,wpmanageninja
 Tags: contact form, wp forms, forms, form builder, custom form
-Requires at least: 6.4
+Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 6.2.17
+Stable tag: 6.2.18
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -439,14 +439,37 @@ You can get support from our official support thread at <a href="https://wpmanag
 12. Asset Loading Comparison with Other Plugins
 
 == Changelog ==
+
+= 6.2.18 (Date: December 02, 2026) =
+- Adds a `fluentform_form_submitted` DOM event for conversion tracking
+- Fixes a subscription plan with both a trial and a signup fee charging the fee; the trial now wins, as in the editor
+- Improves migrator security so entries import only into the migrated form, for users with entry access
+- Improves entry security when changing an entry's user
+- Improves {embed_post.*} SmartCode security for revisions, internal post types and password-protected pages
+- Adds FluentHub MCP access for Fluent Forms managers, limited to the tools they may use
+- Adds a FluentHub connection card to the MCP settings screen
+- Improves MCP connection names so one AI app can connect to several sites
+- Improves Install FluentHub to say why an automatic install failed
+- Improves entry navigation security
+- Improves form block security
+- Improves receipt-link security
+- Improves payment & subscription security
+- Improves SmartCode security in confirmation messages, links and attributes
+- Improves {user.*}, {embed_post.*} and {cookie.*} SmartCode security
+- Improves security of submitted values in shortcodes, redirects and email recipients
+- Improves entry-view security for rich text submissions
+- Fixes Stripe manual-capture payments running success actions before capture
+- Fixes site-cloning tools failing on the dashboard stats cache
+- Fixes bulk resend using the first entry's page for every entry
+- Fixes AI-generated fields missing default settings
+
 = 6.2.17 (Date: November 02, 2026) =
 - Fixes Turnstile sometimes not rendering
 - Fixes Slack and Discord sometimes missing field data on multi-integration submissions
 - Fixes Slack dropping a field answered with "0"
+- Improves security of Mailchimp API key validation
 - Fixes form re-import overwriting forms a manager can't access
 - Fixes the dashboard widget showing stats from restricted forms
-- Fixes the payment-success email not sending for some free orders
-- Improves security of Mailchimp API key validation
 - Improves manager-permission security so access stays within their assigned forms
 - Improves form-settings security so protected options can't be saved through the generic settings endpoint
 - Improves global-settings security to keep internal data private
@@ -454,6 +477,7 @@ You can get support from our official support thread at <a href="https://wpmanag
 - Improves security of file matching during entry cleanup, avoiding unrelated files with similar names
 - Improves email-attachment security so only files from their own entry are used
 - Improves entry-deletion security to protect files still used by other entries
+- Fixes the payment-success email not sending for some free orders
 - Improves Range Slider security so product quantities accept only whole numbers within range
 - Improves subscription security so fixed-amount coupon discounts always add up correctly
 - Improves checkout security so the order total stays accurate if a paid item is removed

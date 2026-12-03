@@ -4,6 +4,7 @@ namespace FluentForm\App\Modules\MCP;
 
 defined('ABSPATH') || exit;
 
+use FluentForm\App\Modules\MCP\Support\HubAccess;
 use FluentForm\App\Modules\MCP\Support\PaymentDataProvider;
 use FluentForm\App\Modules\MCP\Support\PermissionGate;
 use FluentForm\App\Modules\MCP\Tools\ContextTools;
@@ -56,6 +57,9 @@ class MCPInit
         add_action('wp_abilities_api_init', [$this, 'registerAbilities']);
 
         add_action('mcp_adapter_init', [$this, 'registerCustomServer']);
+
+        // Fluent Forms managers reach FluentHub's one URL, and each client lists only its user's tools.
+        HubAccess::register();
 
         PaymentDataProvider::register();
 

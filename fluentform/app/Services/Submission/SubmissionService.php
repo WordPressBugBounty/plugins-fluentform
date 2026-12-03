@@ -680,6 +680,12 @@ class SubmissionService
             throw new Exception(__('Invalid Request', 'fluentform'));
         }
 
+        // Code that trusts an entry's owner (SmartCodes, feeds) would otherwise act with that user's rights.
+        if (!current_user_can('edit_user', $user->ID)) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception message, not output
+            throw new Exception(__('You do not have permission to assign this entry to that user.', 'fluentform'));
+        }
+
         Submission::where('id', $submission->id)
             ->update([
                 'user_id'    => $userId,

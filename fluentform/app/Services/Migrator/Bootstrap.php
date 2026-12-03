@@ -2,7 +2,7 @@
 
 namespace FluentForm\App\Services\Migrator;
 
-defined('ABSPATH') or die;
+defined('ABSPATH') || die;
 
 use FluentForm\App\Services\Migrator\Classes\NinjaFormsMigrator;
 use FluentForm\App\Services\Migrator\Classes\CalderaMigrator;
@@ -119,6 +119,8 @@ class Bootstrap
             ['fluentform_settings_manager', 'fluentform_forms_manager'],
             $fluentFormId
         );
+        // The import replaces every entry of the form.
+        \FluentForm\App\Modules\Acl\Acl::verify('fluentform_manage_entries', $fluentFormId);
         $importFormId = sanitize_text_field(wpFluentForm('request')->get('source_form_id'));
         $this->setImporterType();
         $this->importer->insertEntries($fluentFormId, $importFormId);

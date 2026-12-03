@@ -4,6 +4,8 @@ namespace FluentForm\App\Http\Controllers;
 
 use FluentForm\App\Modules\MCP\AbilitiesRegistrar;
 use FluentForm\App\Modules\MCP\MCPInit;
+use FluentForm\App\Modules\MCP\Support\ConnectionName;
+use FluentForm\App\Modules\MCP\Support\HubConnect;
 use FluentForm\App\Modules\MCP\Support\PermissionGate;
 
 /**
@@ -57,7 +59,31 @@ class McpSettingsController extends Controller
             'plugins_url'          => admin_url('plugins.php'),
             'current_user_login'   => ($user && $user->exists()) ? $user->user_login : '',
             'is_local_dev'         => $this->isLocalDev(),
+            // FluentHub's one-URL connection; null when FluentHub is not active.
+            'hub'                  => HubConnect::state(),
         ]);
+    }
+
+    /**
+     * Turn on the FluentHub MCP server from the card. FluentHub's hook only turns things on.
+     */
+    public function enableHub()
+    {
+        if (!current_user_can('manage_options')) {
+            return $this->sendError([
+                'message' => __('Only a site administrator can turn this on.', 'fluentform'),
+            ], 403);
+        }
+
+        $result = HubConnect::enable();
+
+        if ('done' !== $result['status']) {
+            $code = 'forbidden' === $result['status'] ? 403 : 422;
+
+            return $this->sendError(['message' => $result['message']], $code);
+        }
+
+        return $this->sendSuccess($result);
     }
 
     public function toggle()
@@ -102,9 +128,26 @@ class McpSettingsController extends Controller
             ]);
         }
 
+        // The installer reports why it failed through this action; the first reason is the cause.
+        $failure   = null;
+        $onFailure = function ($error) use (&$failure) {
+            if (null === $failure && is_wp_error($error)) {
+                $failure = $error;
+            }
+        };
+        add_action('fluent_toolkit/auto_install_failed', $onFailure);
+
         do_action('fluent_toolkit/do_auto_install');
 
+        remove_action('fluent_toolkit/auto_install_failed', $onFailure);
         wp_clean_plugins_cache();
+
+        if ($failure) {
+            return $this->sendError([
+                'message'              => $failure->get_error_message(),
+                'toolkit_download_url' => self::TOOLKIT_DOWNLOAD_URL,
+            ]);
+        }
 
         $available = MCPInit::adapterAvailable();
 
@@ -138,10 +181,13 @@ class McpSettingsController extends Controller
         // that skips certificate checks could be produced on a production host.
         $isLocalDev = $this->isLocalDev();
 
+        // An app refuses a second connection with a name it has, so the name carries the site.
+        $name = ConnectionName::name();
+
         $clients  = ['claude-code', 'claude-desktop', 'cursor', 'codex', 'generic'];
         $snippets = [];
         foreach ($clients as $client) {
-            $snippets[$client] = $this->buildSnippet($client, $endpoint, $isLocalDev);
+            $snippets[$client] = $this->buildSnippet($client, $endpoint, $isLocalDev, $name);
         }
 
         return $this->sendSuccess([
@@ -172,7 +218,7 @@ class McpSettingsController extends Controller
         return isset($plugins[$pluginFile]);
     }
 
-    private function buildSnippet($client, $endpoint, $isLocalDev)
+    private function buildSnippet($client, $endpoint, $isLocalDev, $name)
     {
         $basic = '<base64(your-username:application-password)>';
         $user  = '<your-username>';
@@ -195,7 +241,7 @@ class McpSettingsController extends Controller
                 }
                 $snippet = wp_json_encode([
                     'mcpServers' => [
-                        'fluentform' => [
+                        $name => [
                             'command' => 'npx',
                             'args'    => ['-y', '@automattic/mcp-wordpress-remote@latest'],
                             'env'     => $env,
@@ -211,7 +257,7 @@ class McpSettingsController extends Controller
             case 'cursor':
                 $snippet = wp_json_encode([
                     'mcpServers' => [
-                        'fluentform' => [
+                        $name => [
                             'url'     => $endpoint,
                             'type'    => 'http',
                             'headers' => ['Authorization' => 'Basic ' . $basic],
@@ -223,7 +269,7 @@ class McpSettingsController extends Controller
 
             case 'codex':
                 $snippet = "Settings → Connect to a custom MCP\n\n"
-                    . "Name:       fluentform\n"
+                    . "Name:       {$name}\n"
                     . "Transport:  Streamable HTTP\n"
                     . "URL:        {$endpoint}\n\n"
                     . "Header:\n  Key:    Authorization\n  Value:  Basic {$basic}";
@@ -247,7 +293,7 @@ class McpSettingsController extends Controller
                 $client  = 'claude-code';
                 $snippet = "claude mcp add \\\n"
                     . "  --transport http \\\n"
-                    . "  fluentform {$endpoint} \\\n"
+                    . "  {$name} {$endpoint} \\\n"
                     . "  --header \"Authorization: Basic {$basic}\"";
                 $instructions = __('Fill your username and application password above — the base64 Authorization header is generated for you — then run this in the terminal where Claude Code is installed.', 'fluentform');
                 break;

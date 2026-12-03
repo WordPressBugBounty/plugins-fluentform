@@ -243,6 +243,7 @@ class StripeSettings
             'checkout.session.async_payment_failed',
             'charge.refunded',
             'charge.succeeded',
+            'charge.captured',
             'charge.failed',
         ];
 

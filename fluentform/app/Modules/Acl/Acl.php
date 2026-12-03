@@ -247,6 +247,50 @@ class Acl
         return false;
     }
 
+    /**
+     * Whether a given user holds at least one of the permissions, by the rules of hasPermission().
+     * No form scope: the caller asks whether the user reaches the permissions at all.
+     *
+     * @param \WP_User|null $user
+     * @param array         $permissions
+     * @return bool
+     */
+    public static function userHasAnyPermission($user, array $permissions)
+    {
+        if (!$user instanceof \WP_User || !$user->exists() || !$permissions) {
+            return false;
+        }
+
+        // The current user goes through hasPermission(), so the current-user filters still apply.
+        if (get_current_user_id() === (int) $user->ID) {
+            foreach ($permissions as $permission) {
+                if (static::hasPermission($permission)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if (user_can($user, 'fluentform_full_access') || user_can($user, 'manage_options')) {
+            return true;
+        }
+
+        foreach ($permissions as $permission) {
+            if (user_can($user, $permission)) {
+                return true;
+            }
+        }
+
+        // A per-user manager has exactly the permissions attached to them; the role grant does not widen it.
+        if (self::userHasDirectGrant($user->ID, $user) || !static::findUserCapability($user)) {
+            return false;
+        }
+
+        // A granted role satisfies every permission except full access.
+        return (bool) array_diff($permissions, ['fluentform_full_access']);
+    }
+
     public static function getCurrentUserCapability()
     {
         if (static::$capability) {

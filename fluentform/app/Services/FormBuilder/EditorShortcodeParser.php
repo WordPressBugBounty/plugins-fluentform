@@ -15,7 +15,7 @@ class EditorShortcodeParser
     private static $dynamicShortcodes = null;
 
     /**
-     * mappings of methods to parse the shortcode
+     * Mappings of methods to parse the shortcode
      *
      * @var array
      */
@@ -75,14 +75,15 @@ class EditorShortcodeParser
                 );
             }
 
-            if (false !== strpos($handler, 'get.')) {
+            // Match prefixes at the start only: JS such as {e.target.value} must not read ?value=.
+            if (0 === strpos($handler, 'get.')) {
                 return static::parseRequestParam($handler);
             }
-            if (false !== strpos($handler, 'random_string.')) {
+            if (0 === strpos($handler, 'random_string.')) {
                 return static::parseRandomString($handler);
             }
 
-            if (false !== strpos($handler, 'user.')) {
+            if (0 === strpos($handler, 'user.')) {
                 $parsedValue = self::parseUserProperties($handler);
                 if (is_array($parsedValue) || is_object($parsedValue)) {
                     return '';
@@ -90,15 +91,15 @@ class EditorShortcodeParser
                 return esc_html($parsedValue);
             }
 
-            if (false !== strpos($handler, 'date.')) {
+            if (0 === strpos($handler, 'date.')) {
                 return esc_html(self::parseDate($handler));
             }
 
-            if (false !== strpos($handler, 'embed_post.meta.')) {
+            if (0 === strpos($handler, 'embed_post.meta.')) {
                 $key = substr(str_replace(['{', '}'], '', $value), 16);
                 global $post;
                 if ($post) {
-                    $metaValue = get_post_meta($post->ID, $key, true);
+                    $metaValue = self::readPostMeta($post, $key);
                     if (!is_array($metaValue) && !is_object($metaValue)) {
                         return esc_html($metaValue);
                     }
@@ -106,18 +107,20 @@ class EditorShortcodeParser
                 return '';
             }
 
-            if (false !== strpos($handler, 'embed_post.')) {
+            if (0 === strpos($handler, 'embed_post.')) {
                 return self::parsePostProperties($handler, $form);
             }
 
-            if (false !== strpos($handler, 'cookie.')) {
+            if (0 === strpos($handler, 'cookie.')) {
                 $scookieProperty = substr($handler, strlen('cookie.'));
-                $cookieValue = array_key_exists($scookieProperty, $_COOKIE) ? sanitize_text_field(wp_unslash($_COOKIE[$scookieProperty])) : '';
+                $cookieValue = (!ShortCodeParser::isBlockedCookie($scookieProperty) && array_key_exists($scookieProperty, $_COOKIE))
+                    ? sanitize_text_field(wp_unslash($_COOKIE[$scookieProperty]))
+                    : '';
 
                 return static::escapeReflectedValue($cookieValue);
             }
 
-            if (false !== strpos($handler, 'dynamic.')) {
+            if (0 === strpos($handler, 'dynamic.')) {
                 $dynamicKey = substr($handler, strlen('dynamic.'));
                 // maybe has fallback value
                 $dynamicKey = explode('|', $dynamicKey);
@@ -202,8 +205,11 @@ class EditorShortcodeParser
             return '';
         }
 
-        // Encode braces too, so the value cannot plant a smartcode for a later replacement pass.
-        return str_replace(['{', '}'], ['&#123;', '&#125;'], htmlspecialchars($value, ENT_QUOTES, 'UTF-8', true));
+        $escaped = htmlspecialchars($value, ENT_QUOTES, 'UTF-8', true);
+
+        // Braces so the value cannot plant a smartcode for a later replacement pass; brackets as
+        // in Helper::encodeShortcodeBrackets(), so it cannot plant a shortcode for do_shortcode().
+        return str_replace(['{', '}', '[', ']'], ['&#123;', '&#125;', '&#x5B;', '&#x5D;'], $escaped);
     }
 
     /**
@@ -296,17 +302,18 @@ class EditorShortcodeParser
             return '';
         } elseif (false !== strpos($key, 'meta.')) {
             $metaKey = substr($key, strlen('meta.'));
-            $postId = $post->ID;
-            $data = get_post_meta($postId, $metaKey, true);
+            $data = self::readPostMeta($post, $metaKey);
             if (!is_array($data)) {
                 return esc_html($data);
             }
             return '';
         } elseif (false !== strpos($key, 'acf.')) {
             $metaKey = substr($key, strlen('acf.'));
-            $postId = $post->ID;
             if (function_exists('get_field')) {
-                $data = get_field($metaKey, $postId, true);
+                if (ShortCodeParser::isDeniedEmbedPostAcfSelector($metaKey, $post) || post_password_required($post)) {
+                    return '';
+                }
+                $data = get_field($metaKey, $post->ID, true);
                 if (!is_array($data)) {
                     return esc_html($data);
                 }
@@ -318,10 +325,31 @@ class EditorShortcodeParser
             return site_url(esc_attr(urldecode(wpFluentForm('request')->server('REQUEST_URI'))));
         }
 
+        if (in_array($prop, ['post_content', 'post_excerpt', 'post_content_filtered'], true) && post_password_required($post)) {
+            return '';
+        }
+
         if ('post_password' !== $prop && property_exists($post, $prop)) {
             return esc_html($post->{$prop});
         }
         return '';
+    }
+
+    /**
+     * Post meta for a render-time {embed_post.*} default; '' when denied or password-locked.
+     *
+     * @param \WP_Post $post
+     * @param string $metaKey
+     * @return mixed
+     */
+    private static function readPostMeta($post, $metaKey)
+    {
+        // The viewer is the visitor at render time, so their own password cookie decides.
+        if (ShortCodeParser::isDeniedEmbedPostMetaKey($metaKey, $post) || post_password_required($post)) {
+            return '';
+        }
+
+        return get_post_meta($post->ID, $metaKey, true);
     }
 
     /**

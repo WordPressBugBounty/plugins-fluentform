@@ -75,6 +75,29 @@ function wpFluentFormAddComponent(BaseComponent $component)
 }
 
 /**
+ * wp_kses_post() for visitor-written HTML, without CSS that lifts content out of its box.
+ * A fixed or absolute layer could cover the admin entry view with a fake login screen.
+ *
+ * @param string $html
+ * @return string
+ */
+function fluentform_kses_submitted_html($html)
+{
+    $dropPositioning = function ($properties) {
+        $positioning = ['position', 'top', 'right', 'bottom', 'left', 'z-index', 'transform'];
+        $kept = array_diff((array) $properties, $positioning);
+
+        return array_values($kept);
+    };
+
+    add_filter('safe_style_css', $dropPositioning, 999);
+    $clean = wp_kses_post($html);
+    remove_filter('safe_style_css', $dropPositioning, 999);
+
+    return $clean;
+}
+
+/**
  * Sanitize form inputs recursively.
  *
  * @param $input
@@ -87,7 +110,7 @@ function fluentFormSanitizer($input, $attribute = null, $fields = [])
         $element = ArrayHelper::get($fields, $attribute . '.element');
 
         if (in_array($element, ['post_content', 'rich_text_input'])) {
-            return wp_kses_post($input);
+            return fluentform_kses_submitted_html($input);
         } elseif ('textarea' === $element) {
             $input = sanitize_textarea_field($input);
         } elseif ('input_email' === $element) {

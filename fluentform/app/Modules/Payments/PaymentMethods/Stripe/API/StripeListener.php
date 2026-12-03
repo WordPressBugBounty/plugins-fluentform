@@ -126,6 +126,10 @@ class StripeListener
             return;
         }
 
+        if (isset($charge->captured) && !$charge->captured) {
+            return;
+        }
+
         // A delayed method settles long after hosted Checkout completed, and this is the one event every documented
         // endpoint receives for it. Cards settle on the return redirect or checkout.session.completed; settling them
         // here as well would race those and fire the form actions twice.
@@ -160,10 +164,94 @@ class StripeListener
             $updateData['charge_id'] = $charge->payment_intent;
         }
 
+        if ('onetime' === $transaction->transaction_type && ('requires_capture' === $transaction->status
+            || ('pending' === $transaction->status && Helper::getSubmissionMeta($transaction->submission_id, 'stripe_session_id')))) {
+            return $this->settleAuthorizedCharge($charge, $transaction, $updateData);
+        }
+
         Transaction::where('id', $transaction->id)->update($updateData);
 
         // We have to fire transaction paid hook here
 
+    }
+
+    /**
+     * Settle a hosted manual capture using the session's completion boundary.
+     *
+     * @param \stdClass $charge
+     */
+    private function settleAuthorizedCharge($charge, $transaction, $updateData)
+    {
+        if (empty($charge->captured) || empty($charge->payment_intent)) {
+            return;
+        }
+
+        try {
+            ApiRequest::set_secret_key(StripeSettings::getSecretKey($transaction->form_id));
+            $intent = ApiRequest::request([], 'payment_intents/' . $charge->payment_intent, 'GET');
+            if (!$intent || is_wp_error($intent)) {
+                return $this->settlementRetryError();
+            }
+            if ($intent->id !== $charge->payment_intent || 'succeeded' !== $intent->status) {
+                return;
+            }
+
+            return $this->recordCapturedIntent($intent, $charge, $transaction, $updateData);
+        } catch (\Throwable $error) {
+            return $this->settlementRetryError();
+        }
+    }
+
+    private function recordCapturedIntent($intent, $charge, $transaction, $updateData)
+    {
+        global $wpdb;
+        $lock = 'ff_stripe_' . md5($wpdb->prefix . 'submission|' . $transaction->submission_id);
+        if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock)) !== 1) {
+            return $this->settlementRetryError();
+        }
+        try {
+            $current = Transaction::find($transaction->id);
+            if (!$current || !in_array($current->status, ['pending', 'requires_capture'], true)
+                || (int) $current->form_id !== (int) $transaction->form_id
+                || ($current->charge_id && $current->charge_id !== $charge->payment_intent)
+                || strtolower($current->currency) !== strtolower($charge->currency)) {
+                return;
+            }
+            $transactionQuery = Transaction::where('id', $current->id)->where('status', $current->status);
+            // Pending inline/card transactions keep their existing owner. The stored hosted
+            // session plus manual provider identity also covers capture before the first return.
+            if ('requires_capture' !== $current->status && !StripeProcessor::usesManualCapture($intent, $charge)) {
+                $transactionQuery->update($updateData);
+                return;
+            }
+            if ((int) $intent->amount_received <= 0) {
+                return;
+            }
+            $submission = Submission::find($current->submission_id);
+            if (!$submission || !in_array($submission->payment_status, ['pending', 'requires_capture'], true)) {
+                $updateData['payment_total'] = (int) $intent->amount_received;
+                if (PaymentHelper::isZeroDecimal($current->currency)) {
+                    $updateData['payment_total'] *= 100;
+                }
+                $updateData['payment_note'] = maybe_serialize($intent);
+                $transactionQuery->update($updateData);
+                return;
+            }
+            $session = (object) ['subscription' => null, 'payment_intent' => $intent];
+            unset($updateData['status']);
+            $transactionQuery->update($updateData);
+            $result = (new StripeProcessor())->processStripeSession($session, $submission, $current);
+            if (!empty($result['stripe_settlement_retry'])) {
+                return $this->settlementRetryError();
+            }
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+
+    private function settlementRetryError()
+    {
+        return new \WP_Error('stripe_settlement_retry', 'Payment settlement temporarily unavailable');
     }
 
     // False when the charge is not for an unfulfilled hosted Checkout entry, which leaves it to the plain transaction update.
@@ -184,7 +272,10 @@ class StripeListener
         }
 
         // The session's own intent decides whether the entry is paid; this event only prompts the check.
-        (new StripeProcessor())->processStripeSession($session, $submission, $transaction);
+        $result = (new StripeProcessor())->processStripeSession($session, $submission, $transaction);
+        if (!empty($result['stripe_settlement_retry'])) {
+            return $this->settlementRetryError();
+        }
 
         return true;
     }
@@ -465,6 +556,9 @@ class StripeListener
         }
 
         $returnData = (new StripeProcessor())->processStripeSession($session, $submission, $transaction);
+        if (!empty($returnData['stripe_settlement_retry'])) {
+            return new \WP_Error('stripe_settlement_retry', 'Payment settlement temporarily unavailable');
+        }
     }
 
     /*

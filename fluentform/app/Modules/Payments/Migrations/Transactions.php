@@ -49,7 +49,8 @@ class Transactions
 				updated_at timestamp NULL,
 				PRIMARY  KEY  (id),
 				KEY  ff_txn_created_at  (created_at),
-				KEY  ff_txn_form_created  (form_id, created_at)
+				KEY  ff_txn_form_created  (form_id, created_at),
+				KEY  ff_txn_hash  (transaction_hash(64))
 			  ) $charsetCollate;";
 
             require_once ABSPATH . 'wp-admin/includes/upgrade.php';
@@ -66,6 +67,11 @@ class Transactions
     {
         global $wpdb;
         $table = $wpdb->prefix . 'fluentform_transactions';
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Migration file, checking table exists
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) !== $table) {
+            return;
+        }
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.UnquotedComplexPlaceholder -- Migration file, reading index metadata, %1s is for identifier
         $indexes = $wpdb->get_results($wpdb->prepare('SHOW INDEX FROM %1s', $table));
@@ -87,6 +93,12 @@ class Transactions
         if (!isset($existing['ff_txn_form_created'])) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQLPlaceholders.UnquotedComplexPlaceholder -- Migration file, schema change is the purpose, %1s is for identifier
             $wpdb->query($wpdb->prepare('ALTER TABLE %1s ADD INDEX ff_txn_form_created (form_id, created_at)', $table));
+        }
+
+        // The receipt lookup filters by transaction_hash with no index; every request scanned the whole table.
+        if (!isset($existing['ff_txn_hash'])) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQLPlaceholders.UnquotedComplexPlaceholder -- Migration file, schema change is the purpose, %1s is for identifier
+            $wpdb->query($wpdb->prepare('ALTER TABLE %1s ADD INDEX ff_txn_hash (transaction_hash(64))', $table));
         }
     }
 

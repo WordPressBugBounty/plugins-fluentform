@@ -33,6 +33,7 @@ use FluentForm\Framework\Support\Arr;
  * @property float|null $total_paid
  * @property string|null $created_at
  * @property string|null $updated_at
+ * @property array|null $user_inputs Set at runtime by FormDataParser from the decoded response; not a DB column.
  */
 class Submission extends Model
 {
@@ -276,8 +277,6 @@ class Submission extends Model
 
         $entryId = Arr::get($attributes, 'entry_id');
 
-        $columns = Arr::get($attributes, 'columns', 'id');
-
         $query = $this->customQuery($attributes);
 
         // Adjacency must match customQuery's sort order. Compare on the same
@@ -296,7 +295,8 @@ class Submission extends Model
 
         global $wpdb;
         $table = $wpdb->prefix . 'fluentform_submissions';
-        $submission = $query->select($columns)
+        // Never take columns from the request: the builder interpolates them as raw identifiers.
+        $submission = $query->select('id')
             ->whereRaw(
                 "({$table}.{$sortColumn}, {$table}.id) {$operator} (?, ?)",
                 [$current->{$sortColumn}, $entryId]
