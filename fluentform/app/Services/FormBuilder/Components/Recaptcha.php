@@ -4,6 +4,7 @@ namespace FluentForm\App\Services\FormBuilder\Components;
 
 defined('ABSPATH') or die;
 
+use FluentForm\App\Helpers\Helper;
 use FluentForm\Framework\Helpers\ArrayHelper;
 
 class Recaptcha extends BaseComponent
@@ -41,7 +42,7 @@ class Recaptcha extends BaseComponent
             $siteKey = '';
         }
 
-        if (! $siteKey) {
+        if (! $siteKey || Helper::isCaptchaSwitchedOff('reCaptcha')) {
             return false;
         }
 

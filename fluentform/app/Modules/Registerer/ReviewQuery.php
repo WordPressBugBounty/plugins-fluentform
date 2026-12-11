@@ -19,11 +19,12 @@ class ReviewQuery
 
     protected static function shouldRegister()
     {
-        if (Helper::isFluentAdminPage() && !wp_doing_ajax()) {
-            return Form::count() > 3;
-        }
+        return Helper::isFluentAdminPage() && !wp_doing_ajax() && static::isEligible();
+    }
 
-        return false;
+    public static function isEligible()
+    {
+        return Form::count() > 3;
     }
 
     public static function show()
@@ -34,7 +35,7 @@ class ReviewQuery
         $notice->showNotice();
     }
 
-    private static function getMessage()
+    public static function getMessage()
     {
         return [
             'name'    => 'review_query',
@@ -43,16 +44,19 @@ class ReviewQuery
                 '<a target="_blank" href="https://wordpress.org/support/plugin/fluentform/reviews/#new-post">WordPress.org</a>'),
             'links' => [
                 [
+                    'type'     => 'review',
                     'href'     => 'https://wordpress.org/support/plugin/fluentform/reviews/#new-post',
                     'btn_text' => 'Yes',
                     'btn_atts' => 'class="mr-1 el-button--success el-button--mini ff_review_now" data-notice_name="review_query"',
                 ],
                 [
+                    'type'     => 'snooze',
                     'href'     => admin_url('admin.php?page=fluent_forms'),
                     'btn_text' => 'Maybe Later',
                     'btn_atts' => 'class="mr-1 el-button--info el-button--soft el-button--mini ff_nag_cross" data-notice_type="temp" data-notice_name="review_query"',
                 ],
                 [
+                    'type'     => 'dismiss',
                     'href'     => admin_url('admin.php?page=fluent_forms'),
                     'btn_text' => 'Do not show again',
                     'btn_atts' => 'class="text-button el-button--mini ff_nag_cross" data-notice_type="permanent" data-notice_name="review_query"',

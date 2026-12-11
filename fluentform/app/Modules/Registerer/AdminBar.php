@@ -181,12 +181,12 @@ class AdminBar
         ];
         $items['fluent_forms_doc'] = [
             'title' => __('Docs','fluentform'),
-            'url' => 'https://wpmanageninja.com/docs/fluent-form/',
+            'url' => 'https://fluentforms.com/docs/',
             'meta'   => true
         ];
         $items['fluent_forms_doc'] = [
             'title' => __('Docs','fluentform'),
-            'url' => 'https://wpmanageninja.com/docs/fluent-form/',
+            'url' => 'https://fluentforms.com/docs/',
         ];
         $items['fluent_forms_dev_doc'] = [
             'title' => __('Developer Docs','fluentform'),

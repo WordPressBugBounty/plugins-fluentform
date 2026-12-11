@@ -18,7 +18,7 @@ class Updater
     {
         $formId = (int) Arr::get($attributes, 'form_id');
         $formFields = Arr::get($attributes, 'formFields');
-        $status = sanitize_text_field(Arr::get($attributes, 'status', 'published'));
+        $status = sanitize_text_field(Arr::get($attributes, 'status'));
         $title = sanitize_text_field(Arr::get($attributes, 'title'));
 
         $this->validate([
@@ -34,7 +34,7 @@ class Updater
 
         $data = [
             'title'      => $title,
-            'status'     => $status,
+            'status'     => $status ?: $form->status,
             'updated_at' => current_time('mysql'),
         ];
 
@@ -146,16 +146,18 @@ class Updater
         return json_encode($fieldsArray);
     }
 
-    private function sanitizeFieldMaps($fields)
+    private function sanitizeFieldMaps($fields, $keepKeyCase = false)
     {
         if (!is_array($fields)) {
             return $fields;
         }
 
+        $keySanitizer = $keepKeyCase ? [$this, 'sanitizeKeyKeepingCase'] : 'sanitize_key';
+
         $attributesMap = [
-            'name'         => 'sanitize_key',
+            'name'         => $keySanitizer,
             'value'        => 'sanitize_textarea_field',
-            'id'           => 'sanitize_key',
+            'id'           => $keySanitizer,
             'class'        => 'sanitize_text_field',
             'placeholder'  => 'sanitize_text_field',
             'autocomplete' => [AutocompleteTokens::class, 'sanitize'],
@@ -206,6 +208,7 @@ class Updater
             'layout'   => 'sanitize_key',
             'media'    => 'sanitize_url',
             'alt_text' => 'sanitize_text_field',
+            'raw_html' => 'fluentform_sanitize_html',
         ];
         $stylePrefKeys = array_keys($stylePrefMap);
 
@@ -217,11 +220,19 @@ class Updater
                 $fields[$fieldIndex]['attributes'] = $this->dropEventHandlerAttributeKeys($field['attributes']);
             }
 
-            if ('container' == $element) {
+            // Not only 'container': repeater_container keeps its children in columns too.
+            if (!empty($field['columns']) && is_array($field['columns'])) {
+                $isRepeaterContainer = 'repeater_container' === $element;
                 $columns = $field['columns'];
                 foreach ($columns as $columnIndex => $column) {
-                    $fields[$fieldIndex]['columns'][$columnIndex]['fields'] = $this->sanitizeFieldMaps($column['fields']);
+                    if (!isset($column['fields'])) {
+                        continue;
+                    }
+                    $fields[$fieldIndex]['columns'][$columnIndex]['fields'] = $this->sanitizeFieldMaps($column['fields'], $isRepeaterContainer);
                 }
+            }
+
+            if ('container' == $element) {
                 continue;
             }
 
@@ -287,20 +298,20 @@ class Updater
                     $fields[$fieldIndex]['settings'][$key] = call_user_func($settingsMap[$key], $value);
                 }
             }
-            /*
-            * Handle Name or address fields
-            */
-            if (!empty($field['fields'])) {
-                $fields[$fieldIndex]['fields'] = $this->sanitizeFieldMaps($field['fields']);
-                continue;
-            }
-
             if (!empty($field['style_pref'])) {
                 $settings = array_filter(Arr::only($field['style_pref'], $stylePrefKeys));
 
                 foreach ($settings as $key => $value) {
                     $fields[$fieldIndex]['style_pref'][$key] = call_user_func($stylePrefMap[$key], $value);
                 }
+            }
+
+            /*
+            * Handle Name or address fields
+            */
+            if (!empty($field['fields'])) {
+                $fields[$fieldIndex]['fields'] = $this->sanitizeFieldMaps($field['fields']);
+                continue;
             }
 
             $validationRules = Arr::get($field, 'settings.validation_rules');
@@ -316,6 +327,12 @@ class Updater
         }
 
         return $fields;
+    }
+
+    /** sanitize_key without lowercasing, so a repeater container child's stored name and id keep their letter case. */
+    private function sanitizeKeyKeepingCase($value)
+    {
+        return is_scalar($value) ? preg_replace('/[^A-Za-z0-9_\-]/', '', (string) $value) : '';
     }
 
     private function sanitizeRepeatLimit($value)

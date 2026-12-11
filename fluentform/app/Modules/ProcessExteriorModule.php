@@ -36,6 +36,7 @@ class ProcessExteriorModule
             $form = Form::find($form_id);
             if ($form) {
                 wp_enqueue_script('fluentform_editor_helper');
+
                 wpFluentForm('view')->render('frameless.show_preview', [
                     'form_id' => $form_id,
                     'form'    => $form,

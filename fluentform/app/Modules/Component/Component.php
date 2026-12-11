@@ -5,6 +5,7 @@ namespace FluentForm\App\Modules\Component;
 defined('ABSPATH') or die;
 
 use FluentForm\App\Helpers\Helper;
+use FluentForm\App\Services\Form\EntryLimit;
 use FluentForm\App\Modules\Acl\Acl;
 use FluentForm\App\Modules\Form\FormDataParser;
 use FluentForm\App\Services\FormBuilder\EditorShortcodeParser;
@@ -263,19 +264,19 @@ class Component
             'recaptcha' => [
                 'disabled'    => $isReCaptchaDisabled,
                 'title'       => __('reCaptcha', 'fluentform'),
-                'description' => __('Please enter a valid API key on FluentForms->Settings->reCaptcha', 'fluentform'),
+                'description' => __('Please enter a valid API key on Fluent Forms → Settings → reCaptcha', 'fluentform'),
                 'hidePro'     => true,
             ],
             'hcaptcha' => [
                 'disabled'    => $isHCaptchaDisabled,
                 'title'       => __('hCaptcha', 'fluentform'),
-                'description' => __('Please enter a valid API key on FluentForms->Settings->hCaptcha', 'fluentform'),
+                'description' => __('Please enter a valid API key on Fluent Forms → Settings → hCaptcha', 'fluentform'),
                 'hidePro'     => true,
             ],
             'turnstile' => [
                 'disabled'    => $isTurnstileDisabled,
                 'title'       => __('Turnstile', 'fluentform'),
-                'description' => __('Please enter a valid API key on FluentForms->Settings->Turnstile', 'fluentform'),
+                'description' => __('Please enter a valid API key on Fluent Forms → Settings → Turnstile', 'fluentform'),
                 'hidePro'     => true,
             ],
             'input_image' => [
@@ -1058,9 +1059,13 @@ class Component
     public function addIsRenderableFilter()
     {
         $this->app->addFilter('fluentform/is_form_renderable', function ($isRenderable, $form) {
+            // design_mode relaxes restrictions for the preview render only, which is neither
+            // an admin-ajax nor a REST request; both submit transports must still be gated.
+            $isApiRequest = wp_doing_ajax() || (defined('REST_REQUEST') && REST_REQUEST);
             if (
-                $this->app->request->get('design_mode')
-                && Acl::hasAnyFormPermission()
+                !$isApiRequest
+                && $this->app->request->get('design_mode')
+                && Acl::hasAnyFormPermission($form->id)
             ) {
                 return $isRenderable;
             }
@@ -1104,58 +1109,12 @@ class Component
      */
     private function limitNumberOfEntries($restrictions, $form, &$isRenderable)
     {
-
-        if (!Arr::isTrue($restrictions, 'enabled') || !isset($restrictions['period']) || !isset($restrictions['numberOfEntries'])) {
+        if (EntryLimit::allows($form, $restrictions)) {
             return true;
         }
 
-
-        $col = 'created_at';
-        $period = $restrictions['period'];
-        $maxAllowedEntries = $restrictions['numberOfEntries'];
-
-        if (!$maxAllowedEntries) {
-            return true;
-        }
-
-        $query = wpFluent()->table('fluentform_submissions')
-            ->where('form_id', $form->id)
-            ->where('status', '!=', 'trashed');
-
-        if ('day' == $period) {
-            $year = "YEAR(`{$col}`) = YEAR(NOW())";
-            $month = "MONTH(`{$col}`) = MONTH(NOW())";
-            $day = "DAY(`{$col}`) = DAY(NOW())";
-            $query->whereRaw(wpFluent()->raw("{$year} AND {$month} AND {$day}"));
-        } elseif ('week' == $period) {
-            $query->whereRaw(
-                wpFluent()->raw("YEARWEEK(`{$col}`, 1) = YEARWEEK(CURDATE(), 1)")
-            );
-        } elseif ('month' == $period) {
-            $year = "YEAR(`{$col}`) = YEAR(NOW())";
-            $month = "MONTH(`{$col}`) = MONTH(NOW())";
-            $query->whereRaw(wpFluent()->raw("{$year} AND {$month}"));
-        } elseif ('year' == $period) {
-            $query->whereRaw(wpFluent()->raw("YEAR(`{$col}`) = YEAR(NOW())"));
-        } elseif ('per_user_ip' == $period) {
-            $ip = $this->app->request->getIp();
-            $query->where('ip', $ip);
-        } elseif ('per_user_id' == $period) {
-            $userId = get_current_user_id();
-            if (!$userId) {
-                return true;
-            }
-            $query->where('user_id', $userId);
-        }
-
-        $count = $query->count();
-
-        if ($count >= $maxAllowedEntries) {
-            $isRenderable['message'] = apply_filters('fluentform/entry_limit_reached_message', $restrictions['limitReachedMsg'], $form);
-            return false;
-        }
-
-        return true;
+        $isRenderable['message'] = EntryLimit::reachedMessage($form, $restrictions);
+        return false;
     }
 
     /**
@@ -1462,14 +1421,15 @@ class Component
 
                 return $total;
             } elseif ('created_at' == $atts['info']) {
-                if ($atts['date_format']) {
+                // date() prints backslash-escaped letters as-is, so an escaped format could spell any word.
+                if ($atts['date_format'] && false === strpos($atts['date_format'], '\\')) {
                     $dateFormat = $atts['date_format'];
                 } else {
                     $dateFormat = get_option('date_format') . ' ' . get_option('time_format');
                 }
                 return esc_html(date($dateFormat, strtotime($form->created_at)));
             } elseif ('updated_at' == $atts['info']) {
-                if ($atts['date_format']) {
+                if ($atts['date_format'] && false === strpos($atts['date_format'], '\\')) {
                     $dateFormat = $atts['date_format'];
                 } else {
                     $dateFormat = get_option('date_format') . ' ' . get_option('time_format');

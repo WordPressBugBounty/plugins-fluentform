@@ -14,6 +14,9 @@ use FluentForm\App\Services\Form\SubmissionHandlerService;
 
 class PaymentHelper
 {
+    /** Request-level memo for getPaymentSettings(); updatePaymentSettings() clears it. */
+    private static $paymentSettings;
+
     public static function getFormCurrency($formId)
     {
         $settings = self::getFormSettings($formId, 'public');
@@ -143,9 +146,8 @@ class PaymentHelper
 
     public static function getPaymentSettings()
     {
-        static $paymentSettings;
-        if ($paymentSettings) {
-            return $paymentSettings;
+        if (self::$paymentSettings) {
+            return self::$paymentSettings;
         }
 
         $paymentSettings = get_option('__fluentform_payment_module_settings');
@@ -164,9 +166,9 @@ class PaymentHelper
             'user_can_manage_subscription' => 'yes',
         ];
 
-        $paymentSettings = wp_parse_args($paymentSettings, $defaults);
+        self::$paymentSettings = wp_parse_args($paymentSettings, $defaults);
 
-        return $paymentSettings;
+        return self::$paymentSettings;
     }
 
     public static function updatePaymentSettings($data)
@@ -174,6 +176,10 @@ class PaymentHelper
         $existingSettings = self::getPaymentSettings();
         $settings = wp_parse_args($data, $existingSettings);
         update_option('__fluentform_payment_module_settings', $settings, 'yes');
+
+        // Without this the memo above still holds the pre-save values, so this
+        // returns what the caller just replaced.
+        self::$paymentSettings = null;
 
         return self::getPaymentSettings();
     }

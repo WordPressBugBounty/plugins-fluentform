@@ -274,10 +274,13 @@ $app->addFilter('fluentform/response_render_textarea', function ($value, $field,
         $value = fluentImplodeRecursive(', ', array_filter(array_values((array) $value)));
     }
 
-    $value = $value ? nl2br($value) : $value;
-
-    if (!$isHtml || !$value) {
+    if (!$value) {
         return $value;
+    }
+
+    if ($isHtml) {
+        // nl2br() keeps the line break, and the entry view and email render it again (white-space: pre-line)
+        return str_replace(["\r\n", "\r", "\n"], '<br />', $value);
     }
 
     return nl2br($value);

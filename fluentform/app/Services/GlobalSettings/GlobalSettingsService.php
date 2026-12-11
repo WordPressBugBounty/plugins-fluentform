@@ -8,8 +8,9 @@ class GlobalSettingsService
 {
     // Keying material and the gateway secrets it encrypts. Together they let a settings
     // manager decrypt every stored API key offline, so neither is readable here.
-    // The security salt keys Protector, so reading it would let a caller forge anti-spam and upload tokens.
-    const DENIED_OPTION_KEYS = ['_fluentform_encryption_key', '_fluentform_security_salt'];
+    // Also denied: the salt lets a reader forge Protector tokens, the Stripe webhook secret forge signed webhooks.
+    // The OpenAI key is not an IntegrationManagerController option, so nothing else denies it.
+    const DENIED_OPTION_KEYS = ['_fluentform_encryption_key', '_fluentform_security_salt', 'fluentform_stripe_webhook_secret', '_fluentform_openai_settings'];
     const DENIED_OPTION_PREFIXES = ['fluentform_payment_settings_'];
 
     private function isAllowedOptionKey($key)
@@ -100,6 +101,7 @@ class GlobalSettingsService
             'storeHCaptcha',
             'storeTurnstile',
             'storeCleantalk',
+            'storeCaptchaSwitch',
             'storeSaveGlobalLayoutSettings',
             'storeMailChimpSettings',
             'storeEmailSummarySettings',

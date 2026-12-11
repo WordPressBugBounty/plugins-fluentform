@@ -26,20 +26,8 @@ class PaymentEntries
 
     public function loadApp()
     {
-        wp_enqueue_style('ff-payment-entries', fluentFormMix('css/payment_entries.css'), [], FLUENTFORM_VERSION);
-        wp_enqueue_script('ff-payment-entries', fluentFormMix('js/payment_entries.js'), ['jquery'], FLUENTFORM_VERSION, true);
-        $settingsUrl = admin_url('admin.php?page=fluent_forms_settings#payments/general_settings');
-        do_action_deprecated(
-            'fluentform_global_menu',
-            [
-            ],
-            FLUENTFORM_FRAMEWORK_UPGRADE,
-            'fluentform/global_menu',
-            'Use fluentform/global_menu instead of fluentform_global_menu.'
-        );
-        do_action('fluentform/global_menu');
-        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $settingsUrl is escaped via esc_url
-        echo '<div id="ff_payment_entries"><ff-payment-entries settings_url="' . esc_url($settingsUrl) . '"></ff-payment-entries><global-search></global-search></div>';
+        // `fluentform/global_menu` still fires, from the view via ModernAdmin::fireGlobalMenu().
+        wpFluentForm('view')->render('admin.modern_transactions', []);
     }
 
     public function getPayments()
@@ -246,6 +234,22 @@ class PaymentEntries
         }
     }
 
+    /**
+     * Rejects empty and numeric values. A status column holding "0" is
+     * corruption, not a status, and rendered as a nonsense filter tab.
+     *
+     * @param mixed $value
+     * @return bool
+     */
+    protected static function isUsableFilterKey($value)
+    {
+        if (null === $value || '' === (string) $value) {
+            return false;
+        }
+
+        return !is_numeric($value);
+    }
+
     public function getFilters()
     {
         $request = wpFluentForm()->request;
@@ -285,6 +289,13 @@ class PaymentEntries
 
         $formattedTransactionTypes = [];
         foreach ($transactionTypes as $type) {
+            // Skip before the lookup: Arr::get() returns the WHOLE array on a
+            // null key (Arr.php:466), so one type-less row produced an option
+            // labelled with the entire label map.
+            if (!static::isUsableFilterKey($type->transaction_type)) {
+                continue;
+            }
+
             $label = ArrayHelper::get($transactionTypeLabels, $type->transaction_type, ucfirst($type->transaction_type));
             $formattedTransactionTypes[] = [
                 'value' => $label,
@@ -306,9 +317,18 @@ class PaymentEntries
         $statusTypes = PaymentHelper::getPaymentStatuses();
         $formattedStatuses = [];
         foreach ($statuses as $status) {
+            // Same null-key trap as the types above.
+            if (!static::isUsableFilterKey($status->status)) {
+                continue;
+            }
+
             $formattedStatuses[] = [
                 'key'   => $status->status,
-                'value' => ArrayHelper::get($statusTypes, $status->status, $status->status),
+                // ucfirst so an unmapped status reads as a label, not a slug —
+                // Stripe's SCA writes `intended`, which is absent from
+                // getPaymentStatuses(). Not fixed by adding it there: Pro turns
+                // that map into a selectable field list.
+                'value' => ArrayHelper::get($statusTypes, $status->status, ucfirst($status->status)),
             ];
         }
         $formsQuery = Transaction::select('fluentform_transactions.form_id', 'fluentform_forms.title');

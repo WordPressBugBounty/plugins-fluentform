@@ -5,7 +5,7 @@ namespace FluentForm\App\Http\Controllers;
 use Exception;
 use FluentForm\App\Models\Submission;
 use FluentForm\App\Modules\Acl\Acl;
-use FluentForm\App\Services\Manager\FormManagerService;
+use FluentForm\App\Services\ModernAdmin\Nav;
 use FluentForm\App\Services\Submission\SubmissionService;
 use FluentForm\Framework\Support\Arr;
 
@@ -76,15 +76,23 @@ class SubmissionController extends Controller
         try {
             $attributes = $this->request->all();
             $attributes['entry_id'] = intval($submissionId);
+            $before = Submission::where('id', $attributes['entry_id'])->value('status');
             $status = $submissionService->updateStatus($attributes);
 
             /* translators: %s is the submission status */
             $message = sprintf(__('The submission has been marked as %s', 'fluentform'), $status);
 
-            return $this->sendSuccess([
+            $data = [
                 'message' => $message,
                 'status'  => $status,
-            ]);
+            ];
+
+            // Only a move into or out of `unread` changes the count.
+            if ($before !== $status && in_array('unread', [$before, $status], true)) {
+                $data['unread_count'] = Nav::unreadEntriesCount();
+            }
+
+            return $this->sendSuccess($data);
         } catch (Exception $e) {
             return $this->sendError([
                 'message' => $e->getMessage(),
@@ -115,7 +123,10 @@ class SubmissionController extends Controller
         try {
             $message = $submissionService->handleBulkActions($this->request->all());
 
-            return $this->sendSuccess(['message' => $message]);
+            return $this->sendSuccess([
+                'message'      => $message,
+                'unread_count' => Nav::unreadEntriesCount(),
+            ]);
         } catch (Exception $e) {
             return $this->sendError([
                 'message' => $e->getMessage(),
@@ -131,7 +142,8 @@ class SubmissionController extends Controller
             do_action('fluentform/submission_deleted', $submissionId);
 
             return $this->sendSuccess([
-                'message' => __('Selected submission successfully deleted Permanently', 'fluentform'),
+                'message'      => __('Selected submission successfully deleted Permanently', 'fluentform'),
+                'unread_count' => Nav::unreadEntriesCount(),
             ]);
 
         } catch (Exception $e) {
@@ -152,7 +164,7 @@ class SubmissionController extends Controller
         // Require WP's list_users OR the FF entries-manager permission this feature is built for —
         // a delegated non-admin manager holds fluentform_manage_entries (and the assign-user UI is
         // shown only to them) but NOT core list_users, so gating on list_users alone broke them.
-        if (!current_user_can('list_users') && !current_user_can('fluentform_manage_entries')) {
+        if (!current_user_can('list_users') && !current_user_can('fluentform_manage_entries')) { // phpcs:ignore WordPress.WP.Capabilities.Unknown -- registered by Acl
             return $this->sendError(['message' => __('You do not have permission to list users.', 'fluentform')], 403);
         }
         $search = sanitize_text_field($this->request->get('search'));
@@ -254,7 +266,7 @@ class SubmissionController extends Controller
             }
 
             // Re-verify against the form actually printed; the policy scopes on a request entry_id.
-            if (!FormManagerService::hasFormPermission((int) Arr::get($attributes, 'form_id'))) {
+            if (!Acl::hasPermission('fluentform_entries_viewer', (int) Arr::get($attributes, 'form_id'))) {
                 return $this->sendError([
                     'message' => __('You do not have permission to view this form\'s entries.', 'fluentform'),
                 ], 403);
@@ -280,6 +292,7 @@ class SubmissionController extends Controller
             'per_page'     => 'intval',
             'page'         => 'intval',
             'is_favourite' => 'rest_sanitize_boolean',
+            'sort_column'  => 'sanitize_key',
         ];
 
         $attributes = fluentform_backend_sanitizer($attributes, $sanitizeMap);

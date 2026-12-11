@@ -486,7 +486,9 @@ function fluentformSanitizeCSS($css)
         $css = (string) $css;
     }
 
-    return preg_match('#</?\w+#', $css) ? '' : $css;
+    // Shortcodes expand after this check, so '<[' can become a tag. Inside <style> only '</' + letter
+    // ends the element, so '<!', '<?' and '</' + punctuation stay allowed.
+    return preg_match('#</?[A-Za-z\[]#', $css) ? '' : $css;
 }
 
 function fluentformCanUnfilteredHTML()
@@ -548,12 +550,7 @@ function fluentform_maybe_disable_contaminated_pro()
     );
 
     add_action('admin_init', function () use ($message) {
-        $renderNotice = function () use ($message) {
-            // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Admin notice with HTML links
-            printf('<div class="fluentform-admin-notice notice notice-error"><div style="padding: 15px 10px;">%1$s</div></div>', $message);
-        };
-        add_action('fluentform/global_menu', $renderNotice);
-        add_action('fluentform/after_form_menu', $renderNotice);
+        \FluentForm\App\Services\ModernAdmin\OwnedNotices::showErrorNotice('pro_security_deactivated', $message);
     });
 
     add_action('admin_notices', function () use ($message) {

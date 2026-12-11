@@ -38,10 +38,32 @@ class ReportService
      *
      * @throws Exception
      */
+    /**
+     * The chart series, and optionally the tile counts alongside it.
+     *
+     * The default shape is a flat date => count map and stays that way: the
+     * legacy entries screen consumes it directly, so adding keys to it would
+     * put 'total' in the chart as if it were a date. Callers that want the
+     * aggregates opt in and get a wrapper instead.
+     *
+     * The point is one request rather than three. The modern screen was deriving
+     * its tiles from two extra calls to the paginated listing endpoint, each of
+     * which hydrates rows and the full available-forms list to read a single
+     * integer.
+     */
     public function submissions($args)
     {
         try {
-            return Submission::report($args);
+            $series = Submission::report($args);
+
+            if (!Arr::isTrue($args, 'include_counts')) {
+                return $series;
+            }
+
+            return [
+                'series' => $series,
+                'counts' => Submission::reportCounts($args),
+            ];
         } catch (Exception $e) {
             throw new Exception(esc_html($e->getMessage()));
         }

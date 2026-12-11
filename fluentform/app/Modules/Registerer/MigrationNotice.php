@@ -24,11 +24,12 @@ class MigrationNotice
             return false;
         }
 
-        if (Helper::isFluentAdminPage() && !wp_doing_ajax()) {
-            return static::hasActiveCompatiblePlugins();
-        }
-        
-        return false;
+        return Helper::isFluentAdminPage() && !wp_doing_ajax() && static::isEligible();
+    }
+
+    public static function isEligible()
+    {
+        return static::hasActiveCompatiblePlugins();
     }
 
     public static function show()
@@ -56,6 +57,11 @@ class MigrationNotice
             'caldera-forms/caldera-core.php' => 'Caldera Forms'
         ];
 
+        // is_plugin_active() is only loaded on admin screens, not in REST requests.
+        if (!function_exists('is_plugin_active')) {
+            require_once ABSPATH . 'wp-admin/includes/plugin.php';
+        }
+
         $activePlugins = [];
         foreach ($supportedPlugins as $plugin => $name) {
             if (is_plugin_active($plugin)) {
@@ -66,7 +72,7 @@ class MigrationNotice
         return $activePlugins;
     }
 
-    private static function getMessage()
+    public static function getMessage()
     {
         $activePlugins = static::getActiveCompatiblePlugins();
         $pluginNames = implode(', ', $activePlugins);
@@ -82,16 +88,19 @@ class MigrationNotice
             'message' => $message,
             'links' => [
                 [
+                    'type'     => 'link',
                     'href'     => admin_url('admin.php?page=fluent_forms_transfer#migrator'),
                     'btn_text' => 'Migrate Now',
                     'btn_atts' => 'class="mr-1 el-button--success el-button--mini"',
                 ],
                 [
+                    'type'     => 'snooze',
                     'href'     => admin_url('admin.php?page=fluent_forms'),
                     'btn_text' => 'Maybe Later',
                     'btn_atts' => 'class="mr-1 el-button--info el-button--soft el-button--mini ff_nag_cross" data-notice_type="temp" data-notice_name="migration_notice"',
                 ],
                 [
+                    'type'     => 'dismiss',
                     'href'     => admin_url('admin.php?page=fluent_forms'),
                     'btn_text' => 'Don\'t show again',
                     'btn_atts' => 'class="text-button el-button--mini ff_nag_cross" data-notice_type="permanent" data-notice_name="migration_notice"',

@@ -4,6 +4,7 @@ namespace FluentForm\App\Services\FormBuilder\Components;
 
 defined('ABSPATH') or die;
 
+use FluentForm\App\Helpers\Helper;
 use FluentForm\Framework\Helpers\ArrayHelper;
 
 class Turnstile extends BaseComponent
@@ -34,7 +35,7 @@ class Turnstile extends BaseComponent
         $turnstile = get_option('_fluentform_turnstile_details');
         $siteKey = ArrayHelper::get($turnstile, 'siteKey');
 
-        if (! $siteKey) {
+        if (! $siteKey || Helper::isCaptchaSwitchedOff('turnstile')) {
             return false;
         }
 

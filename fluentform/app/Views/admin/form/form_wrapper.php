@@ -20,9 +20,63 @@ defined('ABSPATH') or die;
         do_action('fluentform/before_form_screen_wrapper', $form_id, $route);
     ?>
 	
+	<?php
+    /**
+     * The modern entries screen mounts its own <AppNav>, so rendering this
+     * form-level bar as well stacked a legacy nav above the modern one and made the
+     * per-form entry page look different from the identical cross-form page.
+     *
+     * Scoped as tightly as possible: only the entries route, only when that
+     * route is actually flipped to modern. The editor and settings routes keep
+     * their bar, and so does the legacy entries screen.
+     *
+     * Trade-off, recorded: this removes the in-page hop to Editor / Settings.
+     * Those stay reachable via the modern top bar's Forms link.
+     */
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template variable
+    // Each modern screen draws its own nav, so the legacy tab bar would double up.
+    $ff_hide_form_menu = \FluentForm\App\Services\ModernAdmin\ModernAdmin::hidesClassicFormMenu($route);
+
+    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Template variable
+    $ff_fire_form_navigation = static function () use ($form_id, $route) {
+        do_action_deprecated(
+            'fluentform_after_form_navigation',
+            [
+                $form_id,
+                $route
+            ],
+            FLUENTFORM_FRAMEWORK_UPGRADE,
+            'fluentform/after_form_navigation',
+            'Use fluentform/after_form_navigation instead of fluentform_after_form_navigation.'
+        );
+        do_action('fluentform/after_form_navigation', $form_id, $route);
+
+        do_action_deprecated(
+            'fluentform_after_form_navigation_' . $route,
+            [
+                $form_id
+            ],
+            FLUENTFORM_FRAMEWORK_UPGRADE,
+            'fluentform/after_form_navigation_' . $route,
+            'Use fluentform/after_form_navigation_' . $route . ' instead of fluentform_after_form_navigation_' . $route
+        );
+        do_action('fluentform/after_form_navigation_' . $route, $form_id);
+    };
+
+    if (!empty($has_topbar)) :
+    ?>
+    <div id="fluentform_modern_mount" class="ff_editor_topbar"></div>
+    <?php // The top bar moves these into its own actions slot once it mounts. ?>
+    <div class="ff_editor_topbar_actions" hidden>
+        <?php wpFluentForm('view')->render('admin.form.form_nav_actions', ['form_id' => $form_id, 'route' => $route]); ?>
+    </div>
+    <?php
+    elseif (!$ff_hide_form_menu) :
+    ?>
 	<div class="form_internal_menu">
         <?php
-        if ( is_array($menu_items) && count($menu_items) < 5){
+        // The modern bar's pills leave room for the back link (and the undo/redo it anchors) past four tabs.
+        if ( is_array($menu_items) && (count($menu_items) < 5 || !empty($is_modern_bar))){
             if (isset($_SERVER['HTTP_REFERER'])): ?>
                 <div class="ff_menu_back">
                     <?php // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- sanitize_url() handles unslashing ?>
@@ -54,42 +108,18 @@ defined('ABSPATH') or die;
                 <?php endforeach; ?>
             </ul>
             
-            <div class="ff-navigation-right">
-                <?php
-                    do_action_deprecated(
-                        'fluentform_after_form_navigation',
-                        [
-                            $form_id,
-                            $route
-                        ],
-                        FLUENTFORM_FRAMEWORK_UPGRADE,
-                        'fluentform/after_form_navigation',
-                        'Use fluentform/after_form_navigation instead of fluentform_after_form_navigation.'
-                    );
-                    do_action('fluentform/after_form_navigation', $form_id, $route);
-                ?>
-                <?php
-                do_action_deprecated(
-                    'fluentform_after_form_navigation_' . $route,
-                    [
-                        $form_id
-                    ],
-                    FLUENTFORM_FRAMEWORK_UPGRADE,
-                    'fluentform/after_form_navigation_' . $route,
-                    'Use fluentform/after_form_navigation_' . $route . ' instead of fluentform_after_form_navigation_' . $route
-                );
-                    do_action('fluentform/after_form_navigation_' . $route, $form_id);
-                ?>
-
-                <div id="more-menu">
-                    <more-menu />
-                </div>
-            </div>
+            <?php wpFluentForm('view')->render('admin.form.form_nav_actions', ['form_id' => $form_id, 'route' => $route]); ?>
         </div>
         <span class="ff_menu_toggle">
             <i class="ff-icon ff-icon-menu"></i>
         </span>
 	</div>
+    <?php
+    else :
+        // Customer listeners still run where the bar is hidden; their output lands outside the modern mount.
+        $ff_fire_form_navigation();
+    endif;
+    ?>
     
     <?php
         do_action('fluentform/after_form_menu');

@@ -7,6 +7,7 @@ if (!defined('ABSPATH')) {
 }
 
 use FluentForm\App\Helpers\Helper;
+use FluentForm\App\Services\Form\EntryLimit;
 use FluentForm\App\Models\OrderItem;
 use FluentForm\App\Models\Submission;
 use FluentForm\App\Models\Subscription;
@@ -83,21 +84,22 @@ class PaymentAction
         $couponField = false;
         foreach ($formFields as $fieldKey => $field) {
             $element = ArrayHelper::get($field, 'element');
-            if (in_array($element, $paymentInputElements)) {
+            if (in_array($element, $paymentInputElements, true)) {
                 $paymentInputs[$fieldKey] = $field;
-            } elseif ('item_quantity_component' == $element || 'rangeslider' == $element) {
-                if ('rangeslider' == $element && 'yes' != ArrayHelper::get($field, 'settings.enable_target_product')) {
+            } elseif ('item_quantity_component' === $element || 'rangeslider' === $element) {
+                if ('rangeslider' === $element && 'yes' !== ArrayHelper::get($field, 'settings.enable_target_product')) {
                     continue;
                 }
-                if ($targetProductName = ArrayHelper::get($field, 'settings.target_product')) {
+                $targetProductName = ArrayHelper::get($field, 'settings.target_product');
+                if ($targetProductName) {
                     $quantityItems[$targetProductName] = [
                         'name'  => ArrayHelper::get($field, 'attributes.name'),
                         'field' => $field,
                     ];
                 }
-            } elseif ('payment_method' == $element) {
+            } elseif ('payment_method' === $element) {
                 $paymentMethod = $field;
-            } elseif ('payment_coupon' == $element && Helper::hasPro()) {
+            } elseif ('payment_coupon' === $element && Helper::hasPro()) {
                 $couponField = $field;
             } elseif ('subscription_payment_component' === $element) {
                 $subscriptionInputs[$fieldKey] = $field;
@@ -118,6 +120,10 @@ class PaymentAction
             }
         }
 
+        if ($couponField) {
+            $this->couponField = $couponField;
+        }
+
         if ($couponField && $this->isCouponFieldVisible($couponField)) {
             $couponCodes = ArrayHelper::get($this->data, '__ff_all_applied_coupons', '');
             if ($couponCodes) {
@@ -125,7 +131,6 @@ class PaymentAction
                 if ($couponCodes && class_exists('FluentFormPro\Payments\Classes\CouponModel')) {
                     $couponCodes = array_unique($couponCodes);
                     $this->discountCodes = (new \FluentFormPro\Payments\Classes\CouponModel())->getCouponsByCodes($couponCodes);
-                    $this->couponField = $couponField;
                 }
             }
         }
@@ -141,24 +146,31 @@ class PaymentAction
         add_action('fluentform/notify_on_form_submit', [$this, 'recordAcceptedCouponUsage'], 10, 1);
     }
 
-    // The use-limit counts `payment-coupon` rows the normal recorder writes only when
-    // that field is posted; record accepted codes when it was omitted so the limit holds.
+    /**
+     * Record the accepted coupon codes as a `payment-coupon` row, the only name the use-limit counts.
+     * A payment retry reuses the entry, so earlier rows are cleared first.
+     * The entry recorder writes a posted `payment-coupon` field after this hook, so that one is left to it.
+     *
+     * @param int $insertId Submission id.
+     * @return void
+     */
     public function recordAcceptedCouponUsage($insertId)
     {
+        if (!$this->couponField) {
+            return;
+        }
+
+        wpFluent()->table('fluentform_entry_details')
+            ->where('submission_id', $insertId)
+            ->where('field_name', 'payment-coupon')
+            ->delete();
+
         if (empty($this->discountCodes)) {
             return;
         }
 
         $couponName = ArrayHelper::get($this->couponField, 'attributes.name', 'payment-coupon');
-        if (array_key_exists($couponName, (array) $this->data)) {
-            return; // field present: the normal recorder stores it, don't duplicate
-        }
-
-        $alreadyRecorded = wpFluent()->table('fluentform_entry_details')
-            ->where('submission_id', $insertId)
-            ->where('field_name', 'payment-coupon')
-            ->first();
-        if ($alreadyRecorded) {
+        if ('payment-coupon' === $couponName && array_key_exists($couponName, (array) $this->data)) {
             return;
         }
 
@@ -446,7 +458,7 @@ class PaymentAction
         $submission['payment_method'] = $this->selectedPaymentMethod;
         $submission['payment_type'] = $this->getPaymentType();
         $submission['currency'] = $formSettings['currency'];
-        $submission['response'] = json_encode($submission['response']);
+        $submission['response'] = wp_json_encode($submission['response']);
         $submission['payment_total'] = $this->getCalculatedAmount();
         $submission = apply_filters_deprecated(
             'fluentform_with_payment_submission_data',
@@ -464,6 +476,7 @@ class PaymentAction
             $insertId = $this->updateExistingSubmission($existingSubmission, $submission);
         } else {
             $insertId = Submission::create($submission)->id;
+            EntryLimit::rejectIfExceeded($this->form, $insertId);
             $uidHash = md5(wp_generate_uuid4() . $insertId);
             Helper::setSubmissionMeta($insertId, '_entry_uid_hash', $uidHash, $this->form->id);
             $intermediatePaymentHash = md5('payment_' . wp_generate_uuid4() . '_' . $insertId . '_' . $this->form->id);
@@ -477,7 +490,7 @@ class PaymentAction
         $paymentTotal = 0;
         if ($items) {
             foreach ($items as $index => $item) {
-                if ('discount' == $item['type']) {
+                if ('discount' === $item['type']) {
                     $paymentTotal -= $item['line_total'];
                 } else {
                     $paymentTotal += $item['line_total'];
@@ -600,14 +613,14 @@ class PaymentAction
                 }
             }
 
-            if ('number' == $inputType) {
+            if ('number' === $inputType) {
                 $price = $data[$name];
-            } elseif ('single' == $inputType) {
+            } elseif ('single' === $inputType) {
                 $price = ArrayHelper::get($paymentInput, 'attributes.value');
                 if (ArrayHelper::get($paymentInput, 'settings.dynamic_default_value')) {
                     $price = $data[$name];
                 }
-            } elseif ('radio' == $inputType || 'select' == $inputType) {
+            } elseif ('radio' === $inputType || 'select' === $inputType) {
                 $item = $this->getItemFromVariables($paymentInput, $data[$name]);
                 if ($item) {
                     $quantity = $this->getQuantity($item['parent_holder']);
@@ -619,7 +632,7 @@ class PaymentAction
                     $this->pushItem($item);
                 }
                 continue;
-            } elseif (ArrayHelper::get($paymentInput, 'attributes.type') == 'checkbox') {
+            } elseif ('checkbox' === ArrayHelper::get($paymentInput, 'attributes.type')) {
                 // cast to the validator's flat-list shape so a scalar still prices as one line
                 $selectedItems = (array) $data[$name];
                 foreach ($selectedItems as $selectedItem) {
@@ -775,6 +788,7 @@ class PaymentAction
         foreach ($pricingOptions as $priceOption) {
             $label = sanitize_text_field($priceOption['label']);
             $value = sanitize_text_field($priceOption['value']);
+            // phpcs:ignore Universal.Operators.StrictComparisons.LooseEqual -- must match PaymentHandler::validatePaymentInputs(), which accepts loosely equal values
             if ($label == $key || $value == $key) {
                 $selectedOption = $priceOption;
             }
@@ -797,7 +811,7 @@ class PaymentAction
 
         $total = 0;
         foreach ($items as $item) {
-            if ('discount' == $item['type']) {
+            if ('discount' === $item['type']) {
                 $total -= $item['line_total'];
             } else {
                 $total += $item['line_total'];
@@ -836,6 +850,7 @@ class PaymentAction
                 continue;
             }
             foreach (ArrayHelper::get($input, 'settings.pricing_options', []) as $option) {
+                // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict -- must match PaymentHandler::validatePaymentInputs(), which accepts loosely equal values
                 if (in_array(sanitize_text_field($option['label']), $selected) && !(float) $option['value']) {
                     return true;
                 }
@@ -920,7 +935,7 @@ class PaymentAction
                 continue;
             }
 
-            if (ArrayHelper::get($plan, 'bill_times') == 1 && ArrayHelper::get($plan, 'has_trial_days') != 'yes') {
+            if (1 === (int) ArrayHelper::get($plan, 'bill_times') && 'yes' !== ArrayHelper::get($plan, 'has_trial_days')) {
                 // Since the billing times is 1 and no trial days,
                 // the subscription acts like as an one time payment.
                 // We'll convert this as a payment item.
@@ -945,12 +960,11 @@ class PaymentAction
                 $billTimes = (isset($plan['bill_times'])) ? $plan['bill_times'] : 0;
 
                 // If end date is set, dynamically calculate bill_times from today
-                if (
-                    ArrayHelper::get($plan, 'has_end_date') === 'yes'
-                    && ($endDateStr = ArrayHelper::get($plan, 'subscription_end_date'))
-                ) {
+                $endDateStr = ArrayHelper::get($plan, 'subscription_end_date');
+                if (ArrayHelper::get($plan, 'has_end_date') === 'yes' && $endDateStr) {
                     $endDate = strtotime($endDateStr . ' +1 day');
-                    $now = current_time('timestamp');
+                    $siteNow = current_datetime();
+                    $now = $siteNow->getTimestamp() + $siteNow->getOffset();
                     if (!$endDate || $endDate <= $now) {
                         if (ArrayHelper::get($plan, 'expire_behavior') === 'hide') {
                             continue;
@@ -989,7 +1003,7 @@ class PaymentAction
                     $subscription['trial_days'] = $plan['trial_days'];
                     $dateTime = current_datetime();
                     $localtime = $dateTime->getTimestamp() + $dateTime->getOffset();
-                    $expirationDate = date('Y-m-d H:i:s', $localtime + absint($plan['trial_days']) * 86400);
+                    $expirationDate = gmdate('Y-m-d H:i:s', $localtime + absint($plan['trial_days']) * 86400);
                     $subscription['expiration_at'] = $expirationDate;
                 }
 
@@ -1035,7 +1049,7 @@ class PaymentAction
 
         $submission = Submission::find($meta->response_id);
 
-        if ($submission && ('failed' == $submission->payment_status || 'pending' == $submission->payment_status || 'draft' == $submission->payment_status)) {
+        if ($submission && in_array($submission->payment_status, ['failed', 'pending', 'draft'], true)) {
             // A settled charge means the earlier attempt went through after the error
             // was shown; reusing the row would delete that ledger entry.
             $hasPaidOrProcessingCharge = Transaction::where('submission_id', $submission->id)
@@ -1099,9 +1113,9 @@ class PaymentAction
         $newIds = [];
         foreach ($items as $item) {
             $hash = md5($item['type'] . ':' . $item['parent_holder'] . ':' . $item['item_name'] . ':' . $item['quantity'] . ':' . $item['item_price']);
-            if (in_array($hash, $existingHashes)) {
+            if (in_array($hash, $existingHashes, true)) {
                 // already exist no need to add
-                $verifiedIds[] = array_search($hash, $existingHashes);
+                $verifiedIds[] = array_search($hash, $existingHashes, true);
             } else {
                 $newId = OrderItem::create($item)->id;
                 $verifiedIds[] = $newId;
@@ -1172,11 +1186,11 @@ class PaymentAction
                 continue;
             }
 
-            if (ArrayHelper::get($plan, 'has_trial_days') == 'yes' && ArrayHelper::get($plan, 'trial_days')) {
+            if ('yes' === ArrayHelper::get($plan, 'has_trial_days') && ArrayHelper::get($plan, 'trial_days')) {
                 continue; // this is a valid subscription
             }
 
-            if (ArrayHelper::get($plan, 'bill_times') != 1) {
+            if (1 !== (int) ArrayHelper::get($plan, 'bill_times')) {
                 continue;
             }
 
@@ -1251,7 +1265,7 @@ class PaymentAction
 
         foreach ($this->discountCodes as $coupon) {
             $discountAmount = $coupon->amount;
-            if ('percent' == $coupon->coupon_type) {
+            if ('percent' === $coupon->coupon_type) {
                 $discountAmount = (floatval($coupon->amount) / 100) * $subTotal;
             } elseif ($subTotal >= $discountAmount) {
                 $fixedAmountApplied += $discountAmount;
@@ -1281,7 +1295,7 @@ class PaymentAction
         $fixedMaxTotal = 0;
         $hasFixedDiscounts = false;
         foreach ($this->discountCodes as $discountCode) {
-            if ('fixed' == $discountCode->coupon_type) {
+            if ('fixed' === $discountCode->coupon_type) {
                 $fixedMaxTotal += intval($discountCode->amount * 100);
                 $hasFixedDiscounts = true;
             }
@@ -1306,7 +1320,7 @@ class PaymentAction
             // Let's process the percentile discounts first
             foreach ($this->discountCodes as $coupon) {
                 $discountAmount = $coupon->amount;
-                if ('percent' == $coupon->coupon_type) {
+                if ('percent' === $coupon->coupon_type) {
                     $discountRecurringAmount = floatval((floatval($discountAmount) / 100) * $recurringAmount);
                     $recurringAmount -= $discountRecurringAmount;
                     if ($signupFee) {

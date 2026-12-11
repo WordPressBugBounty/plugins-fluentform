@@ -49,7 +49,7 @@ class Commands
         $licenseKey = trim(sanitize_text_field($assoc_args['key']));
 
         if (!function_exists('fluentFormProActivateLicense')) {
-            \WP_CLI::line('Sorry, fluent forms pro plugin is not up to date');
+            \WP_CLI::line('Sorry, the Fluent Forms Pro plugin is not up to date');
             return;
         }
 

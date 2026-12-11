@@ -312,7 +312,7 @@ class Subscription extends BaseFieldManager
 
             $placeholder = ArrayHelper::get($data, 'settings.placeholder', __('--Select Plan--', 'fluentform'));
 
-            $elMarkup .= '<option value>' . $placeholder . '</option>';
+            $elMarkup .= '<option value>' . fluentform_sanitize_html($placeholder) . '</option>';
         }
 
         $groupId = $this->makeElementId($data, $form);

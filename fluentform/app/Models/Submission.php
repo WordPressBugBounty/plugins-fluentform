@@ -138,6 +138,21 @@ class Submission extends Model
         return in_array($column, $allowed, true) ? $column : 'created_at';
     }
 
+    /**
+     * The column a list header asked to sort by, or the default when it names none we allow.
+     * Serials repeat across forms, so serial_number only orders a single form's list.
+     *
+     * @param mixed    $requested
+     * @param int|null $formId
+     * @return string
+     */
+    public static function resolveSortColumn($requested, $formId = null)
+    {
+        $allowed = $formId ? ['serial_number', 'id', 'created_at'] : ['id', 'created_at'];
+
+        return in_array($requested, $allowed, true) ? $requested : self::getSortColumn();
+    }
+
     public function customQuery($attributes = [], $searchExtender = null)
     {
         $entryType = Arr::get($attributes, 'entry_type');
@@ -168,7 +183,7 @@ class Submission extends Model
         // but carry their original created_at) interleave correctly with native ones.
         // Tie-break on id to keep pagination stable for rows sharing a timestamp.
         // Filter lets site owners revert to legacy id-based ordering if needed.
-        $sortColumn = self::getSortColumn();
+        $sortColumn = self::resolveSortColumn(Arr::get($attributes, 'sort_column'), $formId);
         $query = $this->orderBy('fluentform_submissions.' . $sortColumn, $sortBy);
         if ('id' !== $sortColumn) {
             $query = $query->orderBy('fluentform_submissions.id', $sortBy);
@@ -196,14 +211,19 @@ class Submission extends Model
                 return $q->where('fluentform_submissions.created_at', '>=', $startDate)
                     ->where('fluentform_submissions.created_at', '<=', $endDate);
             })
-            ->when($search, function ($q) use ($search, $searchExtender) {
+            ->when($search, function ($q) use ($search, $searchExtender, $formId) {
                 global $wpdb;
                 $escaped = $wpdb->esc_like($search);
-                return $q->where(function ($q) use ($escaped, $searchExtender) {
+                // Serials repeat across forms, so they only identify an entry inside one form's list.
+                $serialNumber = ($formId && is_string($search)) ? ltrim(trim($search), '#') : '';
+                return $q->where(function ($q) use ($escaped, $searchExtender, $serialNumber) {
                     $q->where('fluentform_submissions.id', 'LIKE', "%{$escaped}%")
                         ->orWhere('response', 'LIKE', "%{$escaped}%")
                         ->orWhere('fluentform_submissions.status', 'LIKE', "%{$escaped}%")
                         ->orWhere('fluentform_submissions.created_at', 'LIKE', "%{$escaped}%");
+                    if ('' !== $serialNumber && ctype_digit($serialNumber)) {
+                        $q->orWhere('fluentform_submissions.serial_number', (int) $serialNumber);
+                    }
                     if ($searchExtender) {
                         $searchExtender($q, $escaped);
                     }
@@ -240,7 +260,7 @@ class Submission extends Model
         $allowFormIds = FormManagerService::getUserAllowedFormsScope();
         $query = $this->customQuery($attributes);
         $query = $query->when(false !== $allowFormIds, function ($q) use ($allowFormIds) {
-            return $q->whereIn('fluentform_submissions.form_id', $allowFormIds ?: [0]);
+            return $q->whereIn('fluentform_submissions.form_id', $allowFormIds ? $allowFormIds : [0]);
         });
         if (Arr::get($attributes, 'advanced_filter')) {
             $query = apply_filters('fluentform/apply_entries_advance_filter', $query, $attributes);
@@ -250,7 +270,7 @@ class Submission extends Model
             'fluentform_get_raw_responses',
             [
                 $response,
-                $formId
+                $formId,
             ],
             FLUENTFORM_FRAMEWORK_UPGRADE,
             'fluentform/get_raw_responses',
@@ -384,8 +404,7 @@ class Submission extends Model
                 ->where('type', 'submission_action')
                 ->delete();
 
-        } catch (Exception $exception) {
-            // ...
+        } catch (Exception $exception) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch -- cleanup is best-effort
         }
     }
 
@@ -405,11 +424,11 @@ class Submission extends Model
             ->with([
                 'form' => function ($q) {
                     $q->select(['id', 'title']);
-                }
+                },
             ])
             ->select(['id', 'form_id', 'status', 'created_at', 'browser', 'currency', 'total_paid'])
-            ->when(false !== $allowFormIds, function ($q) use ($allowFormIds){
-                return $q->whereIn('form_id', $allowFormIds ?: [0]);
+            ->when(false !== $allowFormIds, function ($q) use ($allowFormIds) {
+                return $q->whereIn('form_id', $allowFormIds ? $allowFormIds : [0]);
             })
             ->paginate()
             ->toArray();
@@ -432,50 +451,140 @@ class Submission extends Model
     public function availableForms()
     {
         $form = new Form();
-        if (false !== ($allowForms = FormManagerService::getUserAllowedFormsScope())) {
-            return $form->select('id', 'title')->whereIn('id', $allowForms ?: [0])->get();
+        $allowForms = FormManagerService::getUserAllowedFormsScope();
+        if (false !== $allowForms) {
+            return $form->select('id', 'title')->whereIn('id', $allowForms ? $allowForms : [0])->get();
         }
         return $form->select('id', 'title')->get();
     }
 
-    public static function report($attributes)
+    /**
+     * Total, unread and read counts for the entries the list shows.
+     *
+     * Same date filter as the entries table: the chosen range, or every entry when none is set.
+     * The chart's 30-day default does not apply, or "Total Entries" undercounts the table below it.
+     * `entry_status` is ignored: the tiles describe the whole filtered set, not the tab in view.
+     *
+     * @param array $attributes
+     * @return array{total:int,unread:int,read:int}
+     */
+    public static function reportCounts($attributes)
     {
-        $from = date('Y-m-d H:i:s', strtotime('-30 days'));
-        $to = date('Y-m-d H:i:s', strtotime('+1 days'));
+        $dateRange = Arr::get($attributes, 'date_range');
+        $hasRange = is_array($dateRange) && !empty($dateRange[0]) && !empty($dateRange[1]);
+        $window = $hasRange ? self::reportWindow($attributes, false) : null;
+
         $formId = Arr::get($attributes, 'form_id');
         $allowFormIds = FormManagerService::getUserAllowedFormsScope();
-        $status = Arr::get($attributes, 'entry_status');
-        $start = Arr::get($attributes, 'date_range.0', '');
-        $end = Arr::get($attributes, 'date_range.1', '');
+
+        $scoped = function ($query) use ($window, $formId, $allowFormIds) {
+            return $query
+                ->when($window, function ($q) use ($window) {
+                    return $q->whereBetween('created_at', $window);
+                })
+                ->when(false !== $allowFormIds, function ($q) use ($allowFormIds) {
+                    return $q->whereIn('form_id', $allowFormIds ? $allowFormIds : [0]);
+                })
+                ->when($formId, function ($q) use ($formId) {
+                    return $q->where('form_id', $formId);
+                });
+        };
+
+        // The table's All tab leaves out trashed entries, so the total does too.
+        $total = (int) $scoped(self::where('status', '!=', 'trashed'))->count();
+        $unread = (int) $scoped(self::where('status', 'unread'))->count();
+        $read = (int) $scoped(self::where('status', 'read'))->count();
+
+        return [
+            'total'  => $total,
+            'unread' => $unread,
+            'read'   => $read,
+        ];
+    }
+
+    /**
+     * The [from, to] the chart runs over; the tile counts use it only for an explicit range.
+     *
+     * With no range the chart shows the last 30 days. The `all` sentinel starts at the
+     * earliest submission this caller can see, with the series' own scoping applied.
+     *
+     * @param array $attributes
+     * @param bool  $respectStatus Let entry_status constrain the earliest-row
+     *                             lookup. True for the series, false for counts.
+     * @return array{0:string,1:string}
+     */
+    private static function reportWindow($attributes, $respectStatus = true)
+    {
+        $from = gmdate('Y-m-d H:i:s', strtotime('-30 days'));
+        $to = gmdate('Y-m-d H:i:s', strtotime('+1 days'));
+
         $dateRange = Arr::get($attributes, 'date_range');
 
         if ('all' === $dateRange) {
+            $formId = Arr::get($attributes, 'form_id');
+            $allowFormIds = FormManagerService::getUserAllowedFormsScope();
+            $status = $respectStatus ? Arr::get($attributes, 'entry_status') : null;
+
             $firstItem = self::orderBy('created_at', 'ASC')
                 ->when(false !== $allowFormIds, function ($q) use ($allowFormIds) {
-                    return $q->whereIn('form_id', $allowFormIds ?: [0]);
+                    return $q->whereIn('form_id', $allowFormIds ? $allowFormIds : [0]);
                 })
                 ->when($formId, function ($q) use ($formId) {
                     return $q->where('form_id', $formId);
                 })
                 ->when($status, function ($q2) use ($status) {
-                    return $q2->where('status', $status);
+                    return self::whereEntryStatus($q2, $status);
                 })
                 ->first();
 
+            // Whole days on the site's clock: created_at is site time, and a server-time "now"
+            // drops today's entries on sites ahead of UTC.
             if ($firstItem && $firstItem->created_at) {
-                $from = date('Y-m-d H:i:s', strtotime($firstItem->created_at));
-                $to = date('Y-m-d H:i:s');
+                return [
+                    gmdate('Y-m-d 00:00:00', strtotime($firstItem->created_at)),
+                    current_time('Y-m-d') . ' 23:59:59',
+                ];
             }
+
+            return [$from, $to];
         }
 
+        $start = Arr::get($attributes, 'date_range.0', '');
+        $end = Arr::get($attributes, 'date_range.1', '');
 
-        if ($start && $startTime = strtotime($start)) {
-            $from = date('Y-m-d 00:00:00', $startTime);
+        $startTime = $start ? strtotime($start) : false;
+        if ($startTime) {
+            $from = gmdate('Y-m-d 00:00:00', $startTime);
         }
 
-        if ($end  && $endTime = strtotime($end)) {
-            $to = date('Y-m-d 23:59:59', $endTime);
+        $endTime = $end ? strtotime($end) : false;
+        if ($endTime) {
+            $to = gmdate('Y-m-d 23:59:59', $endTime);
         }
+
+        return [$from, $to];
+    }
+
+    /**
+     * Narrow a report query to an entries-list tab. Favorites is not a status but the
+     * is_favourite flag, with trashed rows left out as the list does.
+     */
+    private static function whereEntryStatus($query, $status)
+    {
+        if ('favorites' === $status) {
+            return $query->where('is_favourite', 1)->where('status', '!=', 'trashed');
+        }
+
+        return $query->where('status', $status);
+    }
+
+    public static function report($attributes)
+    {
+        [$from, $to] = self::reportWindow($attributes);
+
+        $formId = Arr::get($attributes, 'form_id');
+        $allowFormIds = FormManagerService::getUserAllowedFormsScope();
+        $status = Arr::get($attributes, 'entry_status');
 
         $period = new \DatePeriod(new \DateTime($from), new \DateInterval('P1D'), new \DateTime($to));
 
@@ -491,16 +600,15 @@ class Submission extends Model
             ->groupBy('date')
             ->orderBy('date', 'ASC')
             ->when(false !== $allowFormIds, function ($q) use ($allowFormIds) {
-                return $q->whereIn('form_id', $allowFormIds ?: [0]);
+                return $q->whereIn('form_id', $allowFormIds ? $allowFormIds : [0]);
             })
             ->when($formId, function ($q) use ($formId) {
                 return $q->where('form_id', $formId);
             })
             ->when($status, function ($q2) use ($status) {
-                return $q2->where('status', $status);
+                return self::whereEntryStatus($q2, $status);
             })
             ->get();
-        
 
         foreach ($items as $item) {
             $range[$item->date] = $item->count;

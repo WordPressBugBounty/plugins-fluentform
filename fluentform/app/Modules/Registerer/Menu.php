@@ -8,8 +8,8 @@ use FluentForm\App\Helpers\Helper;
 use FluentForm\App\Hooks\Handlers\ActivationHandler;
 use FluentForm\App\Modules\Acl\Acl;
 use FluentForm\App\Modules\AddOnModule;
-use FluentForm\App\Modules\DocumentationModule;
 use FluentForm\App\Modules\Payments\PaymentHelper;
+use FluentForm\App\Modules\Payments\PaymentLogos;
 use FluentForm\App\Services\FluentConversational\Classes\Converter\Converter;
 use FluentForm\App\Services\Form\Fields;
 use FluentForm\App\Services\Manager\FormManagerService;
@@ -24,6 +24,13 @@ class Menu
      * @var \FluentForm\Framework\Foundation\Application
      */
     protected $app;
+
+    /**
+     * Whether this request's editor shows the modern top bar; null until first checked.
+     *
+     * @var bool|null
+     */
+    private $hasEditorTopbar;
 
     /**
      * Menu constructor.
@@ -56,20 +63,14 @@ class Menu
         );
 
         $settingsGlobalStyle = fluentFormMix('css/settings_global.css');
-        $allFormsStyle = fluentFormMix('css/fluent-all-forms.css');
         $fluentFormAdminEditorStyles = fluentFormMix('css/fluent-forms-admin-sass.css');
         $fluentFormAdminCSS = fluentFormMix('css/fluent-forms-admin.css');
         $addOnsCss = fluentFormMix('css/add-ons.css');
-        $adminDocCss = fluentFormMix('css/admin_docs.css');
-        $reportsCss = fluentFormMix('css/fluent-forms-reports.css');
         if (is_rtl()) {
             $settingsGlobalStyle = fluentFormMix('css/settings_global_rtl.css');
-            $allFormsStyle = fluentFormMix('css/fluent-all-forms-rtl.css');
             $fluentFormAdminEditorStyles = fluentFormMix('css/fluent-forms-admin-sass-rtl.css');
             $fluentFormAdminCSS = fluentFormMix('css/fluent-forms-admin-rtl.css');
             $addOnsCss = fluentFormMix('css/add-ons-rtl.css');
-            $adminDocCss = fluentFormMix('css/admin_docs_rtl.css');
-            $reportsCss = fluentFormMix('css/fluent-forms-reports-rtl.css');
         }
 
         wp_register_style(
@@ -78,14 +79,6 @@ class Menu
             [],
             FLUENTFORM_VERSION,
             'all'
-        );
-
-        wp_register_script(
-            'clipboard',
-            fluentFormMix('libs/clipboard.min.js'),
-            [],
-            FLUENTFORM_VERSION,
-            true
         );
 
         wp_register_script(
@@ -102,22 +95,6 @@ class Menu
             ['jquery'],
             FLUENTFORM_VERSION,
             true
-        );
-
-        wp_register_script(
-            'fluent_all_forms',
-            fluentFormMix('js/fluent-all-forms-admin.js'),
-            ['jquery'],
-            FLUENTFORM_VERSION,
-            true
-        );
-
-        wp_register_style(
-            'fluent_all_forms',
-            $allFormsStyle,
-            [],
-            FLUENTFORM_VERSION,
-            'all'
         );
 
         wp_register_script(
@@ -145,14 +122,6 @@ class Menu
         );
 
         wp_register_script(
-            'fluentform-transfer-js',
-            fluentFormMix('js/fluentform-transfer.js'),
-            ['jquery'],
-            FLUENTFORM_VERSION,
-            true
-        );
-
-        wp_register_script(
             'fluentform-global-settings-js',
             fluentFormMix('js/fluentform-global-settings.js'),
             ['jquery'],
@@ -168,62 +137,6 @@ class Menu
             true
         );
 
-        wp_register_script(
-            'fluentform-docs',
-            fluentFormMix('js/docs.js'),
-            ['jquery'],
-            FLUENTFORM_VERSION,
-            true
-        );
-
-        wp_register_script(
-            'fluentform_form_entries',
-            fluentFormMix('js/form_entries.js'),
-            ['jquery', 'fluentform_chart_js', 'fluentform_vue_chart_js'],
-            FLUENTFORM_VERSION,
-            true
-        );
-
-        wp_register_script(
-            'fluentform_reports',
-            fluentFormMix('js/reports.js'),
-            ['jquery'],
-            FLUENTFORM_VERSION,
-            true
-        );
-
-        wp_register_style(
-            'fluentform_reports',
-            $reportsCss,
-            [],
-            FLUENTFORM_VERSION,
-            'all'
-        );
-
-        wp_register_script(
-            'fluentform_all_entries',
-            fluentFormMix('js/all_entries.js'),
-            ['jquery', 'fluentform_chart_js', 'fluentform_vue_chart_js'],
-            FLUENTFORM_VERSION,
-            true
-        );
-
-        wp_register_script(
-            'fluentform_chart_js',
-            fluentFormMix('libs/chartjs/chart.min.js'),
-            [],
-            FLUENTFORM_VERSION,
-            true
-        );
-
-        wp_register_script(
-            'fluentform_vue_chart_js',
-            fluentFormMix('libs/chartjs/vue-chartjs.min.js'),
-            [],
-            FLUENTFORM_VERSION,
-            true
-        );
-
         wp_register_style(
             'fluentform-add-ons',
             $addOnsCss,
@@ -232,19 +145,15 @@ class Menu
             'all'
         );
 
-        wp_register_style(
-            'fluentform_doc_style',
-            $adminDocCss,
-            [],
-            FLUENTFORM_VERSION,
-            'all'
-        );
+        add_filter('admin_footer_text', function () {
+            // Inline, not left to app.css: that rule applies only once the large modern stylesheet loads,
+            // so the plain footer text would flash first; AppFooter.vue renders the real copy.
+            $hidden = \FluentForm\App\Services\ModernAdmin\ModernAdmin::isModernScreen() ? ' style="display:none"' : '';
 
-        add_filter('admin_footer_text', function ($text) {
-            return '<span id="footer-thankyou">If you like the plugin please rate Fluent Forms <a target="_blank" rel="nofollow" href="https://wordpress.org/support/plugin/fluentform/reviews/#new-post">★★★★★ </a> on  <a target="_blank" rel="nofollow" href="https://wordpress.org/support/plugin/fluentform/reviews/#new-post">WordPress.org</a> to help us spread the word ♥ from the Fluent Forms team. </span>';
+            return '<span id="footer-thankyou"' . $hidden . '>If you like the plugin please rate Fluent Forms <a target="_blank" rel="nofollow" href="https://wordpress.org/support/plugin/fluentform/reviews/#new-post">★★★★★ </a> on  <a target="_blank" rel="nofollow" href="https://wordpress.org/support/plugin/fluentform/reviews/#new-post">WordPress.org</a> to help us spread the word ♥ from the Fluent Forms team. </span>';
         });
 
-        add_filter('update_footer', function ($text) {
+        add_filter('update_footer', function () {
             $footerContent = 'Version ' . FLUENTFORM_VERSION;
             if (defined('FLUENTFORMPRO')) {
                 $footerContent .= ' & Pro ' . FLUENTFORMPRO_VERSION;
@@ -252,17 +161,21 @@ class Menu
             return $footerContent;
         });
 
-        $elementUIStyle = fluentFormMix('css/element-ui-css.css');
-        if (is_rtl()) {
-            $elementUIStyle = fluentFormMix('css/element-ui-css-rtl.css');
+        // Element UI 2 shares class names with Element Plus and, loaded later, breaks modern controls.
+        // Gated on the modern mount, not the module; no other stylesheet depends on this handle.
+        if (!\FluentForm\App\Services\ModernAdmin\ModernAdmin::isModernScreen()) {
+            $elementUIStyle = fluentFormMix('css/element-ui-css.css');
+            if (is_rtl()) {
+                $elementUIStyle = fluentFormMix('css/element-ui-css-rtl.css');
+            }
+            wp_enqueue_style(
+                'fluentform_global_elements',
+                $elementUIStyle,
+                [],
+                FLUENTFORM_VERSION,
+                'all'
+            );
         }
-        wp_enqueue_style(
-            'fluentform_global_elements',
-            $elementUIStyle,
-            [],
-            FLUENTFORM_VERSION,
-            'all'
-        );
     }
 
     public function isFluentPages()
@@ -288,7 +201,6 @@ class Menu
 
         wp_enqueue_script('fluent_forms_global');
 
-        // Check if default style is enabled
         $defaultTemplate = get_option('_fluentform_default_style_template');
         $hasDefaultStyle = false;
         if ($defaultTemplate && is_array($defaultTemplate)) {
@@ -298,22 +210,50 @@ class Menu
         $globalVars = [
             'ajaxurl'              => Helper::getAjaxUrl(),
             'admin_i18n'           => TranslationString::getAdminI18n(),
-            'global_search_active' => apply_filters('fluentform/global_search_active', 'yes'),
+            // The editor's modern top bar brings the modern search; the legacy one would open over it.
+            'global_search_active' => $this->hasEditorTopbar() ? 'no' : apply_filters('fluentform/global_search_active', 'yes'),
             'payments_str'         => TranslationString::getPaymentsI18n(),
             'permissions'          => Acl::getCurrentUserPermissions(),
             'rest'                 => Helper::getRestInfo(),
-            'card_brands'          => [
-                'visa'       => fluentformMix('img/card-brand/visa.jpg'),
-                'paypal'     => fluentformMix('img/card-brand/paypal.jpg'),
-                'mastercard' => fluentformMix('img/card-brand/mastercard.jpg'),
-                'amex'       => fluentformMix('img/card-brand/amex.jpg'),
-            ],
-            'payment_icons'        => [
-                'offline' => fluentformMix('img/payment/offline.png'),
-                'mollie'  => fluentformMix('img/payment/mollie.png'),
-                'paypal'  => fluentformMix('img/payment/paypal.png'),
-                'stripe'  => fluentformMix('img/payment/stripe.png'),
-            ],
+            /**
+             * Card-brand marks, keyed by the brand string a gateway stores.
+             *
+             * Filterable because the shipped set is only the four brands this
+             * plugin has artwork for, while gateways report many more (Discover,
+             * JCB, UnionPay...). Without a hook an add-on cannot supply the mark
+             * for a brand it introduces, and the UI falls back to brand text.
+             *
+             * @since 6.2.6
+             *
+             * @param array $cardBrands [brand => image URL]
+             */
+            'card_brands'          => apply_filters('fluentform/card_brand_icons', [
+                'visa'       => fluentformMix('img/card-brand/visa.svg'),
+                'paypal'     => fluentformMix('img/card-brand/paypal.svg'),
+                'mastercard' => fluentformMix('img/card-brand/mastercard.svg'),
+                'amex'       => fluentformMix('img/card-brand/amex.svg'),
+                'discover'   => fluentformMix('img/card-brand/discover.svg'),
+                'jcb'        => fluentformMix('img/card-brand/jcb.svg'),
+            ]),
+            /**
+             * Payment-gateway marks, keyed by the `payment_method` slug.
+             * A gateway with no mark here can register its own.
+             *
+             * @since 6.2.6
+             *
+             * @param array $paymentIcons [method => image URL]
+             */
+            'payment_icons'        => apply_filters('fluentform/payment_method_icons', [
+                'offline'      => PaymentLogos::url('offline.svg'),
+                'paypal'       => PaymentLogos::url('paypal.svg'),
+                'stripe'       => PaymentLogos::url('stripe.svg'),
+                'square'       => PaymentLogos::url('square.svg'),
+                'razorpay'     => PaymentLogos::url('razorpay.svg'),
+                'paddle'       => PaymentLogos::url('paddle.svg'),
+                'mollie'       => PaymentLogos::url('mollie.svg'),
+                'paystack'     => PaymentLogos::url('paystack.svg'),
+                'authorizenet' => PaymentLogos::url('authorizenet.svg'),
+            ]),
             'forms'                => $forms,
             'hasPro'               => defined('FLUENTFORMPRO'),
             'has_entries_import'   => defined('FLUENTFORMPRO') && version_compare(FLUENTFORMPRO_VERSION, '5.1.7', '>='),
@@ -332,49 +272,168 @@ class Menu
 
         wp_localize_script('fluent_forms_global', 'fluent_forms_global_var', $globalVars);
 
-        $page = sanitize_text_field($this->app->request->get('page'));
+        $page = Helper::getAdminPageSlug();
         $route = sanitize_text_field($this->app->request->get('route'));
         $formId = intval($this->app->request->get('form_id'));
 
-        if ('fluent_forms' == $page && $route && $formId) {
-            if (true) {
+        if (\FluentForm\App\Services\ModernAdmin\ModernAdmin::isModernScreen()) {
+            // On every shell so in-app add-on routes resolve; admin_head:1 prints it before add-on scripts.
+            add_action('admin_head', [
+                '\FluentForm\App\Services\ModernAdmin\Extensions', 'printAddonImportMap',
+            ], 1);
+
+            // Before the app's own enqueue below: createAdminApp() collects add-on routes at boot.
+            do_action('fluentform/admin_app_enqueue_scripts');
+        }
+
+        if ('fluent_forms' === $page && $route && $formId) {
+            // No modern screen may load the legacy stylesheet: its !important utilities share Tailwind's
+            // names and beat the `#fluentform_modern` scoping.
+            if (!\FluentForm\App\Services\ModernAdmin\ModernAdmin::isModernScreen()) {
                 wp_enqueue_style('fluentform_settings_global');
                 wp_enqueue_script('clipboard');
                 wp_enqueue_script('copier');
+            }
 
-                if (Acl::hasPermission('fluentform_forms_manager', $formId)) {
-                    if ('settings' == $route) {
-                        if (function_exists('wp_enqueue_editor')) {
-                            add_filter('user_can_richedit', function ($status) {
-                                return true;
-                            });
+            if (Acl::hasPermission('fluentform_forms_manager', $formId)) {
+                if ('settings' === $route) {
+                    if (function_exists('wp_enqueue_editor')) {
+                        add_filter('user_can_richedit', '__return_true');
 
-                            wp_enqueue_editor();
-                            wp_enqueue_media();
-                        }
-                        do_action('fluentform/loading_settings_assets', $formId);
-                        wp_enqueue_script('fluentform_form_settings');
-                    } elseif ('editor' == $route) {
-                        $this->enqueueEditorAssets();
+                        wp_enqueue_editor();
+                        wp_enqueue_media();
                     }
+
+                    // Fired for BOTH UIs. Third parties enqueue their custom settings
+                    // components here (window.fluentformCustomComponents); skipping it on modern
+                    // would leave their bundle unloaded and the fallback unable to detect it.
+                    do_action('fluentform/loading_settings_assets', $formId);
+
+                    if (\FluentForm\App\Services\ModernAdmin\ModernAdmin::isModernFormSettingsScreen()) {
+                        \FluentForm\App\Services\ModernAdmin\Vite::enqueue(
+                            'ff-modern-admin',
+                            'src/main.js',
+                            array_merge(
+                                [
+                                    'rest'         => \FluentForm\App\Helpers\Helper::getRestInfo(),
+                                    'initialRoute' => \FluentForm\App\Services\ModernAdmin\FormSettingsPage::initialRoute(),
+                                ],
+                                \FluentForm\App\Services\ModernAdmin\Nav::payload(),
+                                \FluentForm\App\Services\ModernAdmin\FormSettingsPage::payload($formId)
+                            )
+                        );
+                    } else {
+                        wp_enqueue_script('fluentform_form_settings');
+                    }
+                } elseif ('editor' === $route) {
+                    $this->enqueueEditorAssets();
                 }
             }
-        } elseif ('fluent_forms' == $page) {
-            wp_enqueue_script('fluent_all_forms');
-            wp_enqueue_style('fluent_all_forms');
-        } elseif ('fluent_forms_transfer' == $page) {
-            wp_enqueue_style('fluentform_settings_global');
-            wp_enqueue_script('fluentform-transfer-js');
-        } elseif (
-            'fluent_forms_settings' == $page ||
-            'fluent_forms_payment_entries' == $page ||
-            'fluent_forms_all_entries' == $page
-        ) {
-            wp_enqueue_style('fluentform_settings_global');
-        } elseif ('fluent_forms_add_ons' == $page) {
-            wp_enqueue_style('fluentform-add-ons');
-        } elseif ('fluent_forms_docs' == $page) {
-            wp_enqueue_style('fluentform_doc_style');
+        } elseif ('fluent_forms' === $page) {
+            $formsPayload = \FluentForm\App\Services\ModernAdmin\FormsPage::payload();
+
+            \FluentForm\App\Services\ModernAdmin\Vite::enqueue('ff-modern-admin', 'src/main.js', array_merge([
+                'rest'         => \FluentForm\App\Helpers\Helper::getRestInfo(),
+                'initialRoute' => \FluentForm\App\Services\ModernAdmin\FormsPage::initialRoute(),
+                'hasPro'       => defined('FLUENTFORMPRO'),
+            ], \FluentForm\App\Services\ModernAdmin\Nav::payload(), $formsPayload));
+
+            // Documented: `fluentform/all_forms_vars` data is readable as window.FluentFormApp on All Forms.
+            // The forms list and the ~140 KB translation map stay in ffModernVars only.
+            unset($formsPayload['forms_seed'], $formsPayload['i18n']);
+            // Localized, as on the classic page, so add-ons get the same string-typed values.
+            wp_localize_script('ff-modern-admin', 'FluentFormApp', $formsPayload);
+        } elseif ('fluent_forms_transfer' === $page) {
+            \FluentForm\App\Services\ModernAdmin\Vite::enqueue('ff-modern-admin', 'src/main.js', array_merge([
+                'rest'         => \FluentForm\App\Helpers\Helper::getRestInfo(),
+                'initialRoute' => '/tools',
+                'hasPro'       => defined('FLUENTFORMPRO'),
+            ], \FluentForm\App\Services\ModernAdmin\Nav::payload(),
+                \FluentForm\App\Services\ModernAdmin\ToolsPage::payload()));
+        } elseif ('fluent_forms_all_entries' === $page) {
+            \FluentForm\App\Services\ModernAdmin\Vite::enqueue('ff-modern-admin', 'src/main.js', array_merge([
+                'rest'         => \FluentForm\App\Helpers\Helper::getRestInfo(),
+                'initialRoute' => '/entries',
+                'hasPro'       => defined('FLUENTFORMPRO'),
+            ], \FluentForm\App\Services\ModernAdmin\Nav::payload(),
+                \FluentForm\App\Services\ModernAdmin\EntriesPage::listPayload()));
+        } elseif ('fluent_forms_payment_entries' === $page) {
+            \FluentForm\App\Services\ModernAdmin\Vite::enqueue('ff-modern-admin', 'src/main.js', array_merge([
+                'rest'         => \FluentForm\App\Helpers\Helper::getRestInfo(),
+                'initialRoute' => '/transactions',
+                'hasPro'       => defined('FLUENTFORMPRO'),
+            ], \FluentForm\App\Services\ModernAdmin\Nav::payload(),
+                \FluentForm\App\Services\ModernAdmin\TransactionsPage::payload()));
+        } elseif ('fluent_forms_settings' === $page) {
+            // The legacy stylesheet collides with Tailwind and the legacy bundle is a second Vue 2 app.
+            // Both this branch and renderGlobalSettings() ask isModernSettingsScreen() so they cannot drift apart.
+            if (\FluentForm\App\Services\ModernAdmin\ModernAdmin::isModernSettingsScreen()) {
+                // Legacy fires this from a view a modern page never renders; add-on bundles need it at enqueue time.
+                // Its printed markup is kept for the page body.
+                ob_start();
+                try {
+                    do_action('fluentform/global_settings_custom_component');
+                } finally {
+                    \FluentForm\App\Services\ModernAdmin\SettingsPage::storeCustomComponentMarkup(ob_get_clean());
+                }
+
+                // Admin Approval and Double Opt-in email bodies need `wp.editor`, else a raw-HTML textarea;
+                // renderGlobalSettings() returns before its own enqueue on modern.
+                if (function_exists('wp_enqueue_editor')) {
+                    add_filter('user_can_richedit', '__return_true');
+                    wp_enqueue_editor();
+                }
+
+                // The Business Logo control opens `wp.media.editor`, which is
+                // dead without this while Remove still works.
+                wp_enqueue_media();
+
+                \FluentForm\App\Services\ModernAdmin\Vite::enqueue('ff-modern-admin', 'src/main.js', array_merge([
+                    'rest'         => \FluentForm\App\Helpers\Helper::getRestInfo(),
+                    'initialRoute' => \FluentForm\App\Services\ModernAdmin\SettingsPage::initialRoute(),
+                    'hasPro'       => defined('FLUENTFORMPRO'),
+                ], \FluentForm\App\Services\ModernAdmin\Nav::payload(),
+                    \FluentForm\App\Services\ModernAdmin\SettingsPage::payload()));
+            } else {
+                wp_enqueue_style('fluentform_settings_global');
+            }
+        } elseif ('fluent_forms_add_ons' === $page) {
+            // fluentform-add-ons must NOT load on the modern screen, and the modern
+            // bundle must NOT load over a legacy `sub_page` tab. Both branches
+            // ask isModernIntegrationsScreen() so they cannot drift apart.
+            if (\FluentForm\App\Services\ModernAdmin\ModernAdmin::isModernIntegrationsScreen()) {
+                // Admin Approval's settings open here; without the editor its Email Body is a plain textarea.
+                if (function_exists('wp_enqueue_editor')) {
+                    add_filter('user_can_richedit', '__return_true');
+                    wp_enqueue_editor();
+                }
+
+                \FluentForm\App\Services\ModernAdmin\Vite::enqueue('ff-modern-admin', 'src/main.js', array_merge([
+                    'rest'         => \FluentForm\App\Helpers\Helper::getRestInfo(),
+                    'initialRoute' => \FluentForm\App\Services\ModernAdmin\IntegrationsPage::initialRoute(),
+                    // A whole-page hop, not a route — PDF settings lives on the
+                    // Global Settings page now. See IntegrationsPage::redirectUrl().
+                    'redirectUrl'  => \FluentForm\App\Services\ModernAdmin\IntegrationsPage::redirectUrl(),
+                    'hasPro'       => defined('FLUENTFORMPRO'),
+                ], \FluentForm\App\Services\ModernAdmin\Nav::payload(),
+                    \FluentForm\App\Services\ModernAdmin\IntegrationsPage::payload()));
+            } else {
+                wp_enqueue_style('fluentform-add-ons');
+            }
+        } elseif ('fluent_forms_docs' === $page) {
+            \FluentForm\App\Services\ModernAdmin\Vite::enqueue('ff-modern-admin', 'src/main.js', array_merge([
+                'rest'         => \FluentForm\App\Helpers\Helper::getRestInfo(),
+                'initialRoute' => '/support',
+                'hasPro'       => defined('FLUENTFORMPRO'),
+            ], \FluentForm\App\Services\ModernAdmin\Nav::payload(),
+                \FluentForm\App\Services\ModernAdmin\SupportPage::payload()));
+        } elseif ('fluent_forms_reports' === $page) {
+            \FluentForm\App\Services\ModernAdmin\Vite::enqueue('ff-modern-admin', 'src/main.js', array_merge([
+                'rest'         => \FluentForm\App\Helpers\Helper::getRestInfo(),
+                'initialRoute' => \FluentForm\App\Services\ModernAdmin\ReportsPage::initialRoute(),
+                'hasPro'       => defined('FLUENTFORMPRO'),
+            ], \FluentForm\App\Services\ModernAdmin\Nav::payload(),
+                \FluentForm\App\Services\ModernAdmin\ReportsPage::payload()));
         }
     }
 
@@ -486,7 +545,6 @@ class Menu
                 }
             }
 
-            // Register entries intermediary page
             add_submenu_page(
                 'fluent_forms',
                 $entriesTitle,
@@ -496,7 +554,6 @@ class Menu
                 [$this, 'renderAllEntriesAdminRoute']
             );
 
-            // Register Reports sub menu page.
             add_submenu_page(
                 'fluent_forms',
                 __('Reports', 'fluentform'),
@@ -527,7 +584,6 @@ class Menu
                 );
             }
 
-            // Register global settings sub menu page.
             add_submenu_page(
                 'fluent_forms',
                 __('Global Settings', 'fluentform'),
@@ -537,7 +593,6 @@ class Menu
                 [$this, 'renderGlobalSettings']
             );
 
-            // Register import/export sub menu page.
             add_submenu_page(
                 'fluent_forms',
                 __('Tools', 'fluentform'),
@@ -547,7 +602,6 @@ class Menu
                 [$this, 'renderTransfer']
             );
 
-            // Register Add-Ons
             add_submenu_page(
                 'fluent_forms',
                 __('Integrations', 'fluentform'),
@@ -558,7 +612,6 @@ class Menu
             );
         }
 
-        // Register Documentation
         add_submenu_page(
             'fluent_forms',
             __('Support', 'fluentform'),
@@ -593,6 +646,7 @@ class Menu
 
     private function getMenuIcon()
     {
+        // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- data URI for the menu icon
         return 'data:image/svg+xml;base64,' . base64_encode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><defs><style>.cls-1{fill:#fff;}</style></defs><title>dashboard_icon</title><g id="Layer_2" data-name="Layer 2"><g id="Layer_1-2" data-name="Layer 1"><path class="cls-1" d="M15.57,0H4.43A4.43,4.43,0,0,0,0,4.43V15.57A4.43,4.43,0,0,0,4.43,20H15.57A4.43,4.43,0,0,0,20,15.57V4.43A4.43,4.43,0,0,0,15.57,0ZM12.82,14a2.36,2.36,0,0,1-1.66.68H6.5A2.31,2.31,0,0,1,7.18,13a2.36,2.36,0,0,1,1.66-.68l4.66,0A2.34,2.34,0,0,1,12.82,14Zm3.3-3.46a2.36,2.36,0,0,1-1.66.68H3.21a2.25,2.25,0,0,1,.68-1.64,2.36,2.36,0,0,1,1.66-.68H16.79A2.25,2.25,0,0,1,16.12,10.53Zm0-3.73a2.36,2.36,0,0,1-1.66.68H3.21a2.25,2.25,0,0,1,.68-1.64,2.36,2.36,0,0,1,1.66-.68H16.79A2.25,2.25,0,0,1,16.12,6.81Z"/></g></g></svg>');
     }
 
@@ -602,27 +656,7 @@ class Menu
         $route = sanitize_key($this->app->request->get('route'));
 
         if ($route && $formId) {
-            $formRoutePermissionSet = apply_filters('fluentform/form_inner_route_permission_set', [
-                'editor'   => 'fluentform_forms_manager',
-                'settings' => 'fluentform_forms_manager',
-                'entries'  => 'fluentform_entries_viewer',
-                'reports'  => 'fluentform_entries_viewer',
-            ]);
-
-            $toVerifyPermission = ArrayHelper::get(
-                $formRoutePermissionSet,
-                $route,
-                'fluentform_forms_manager'
-            );
-
-            $hasPermission = apply_filters(
-                'fluentform/inner_route_has_permission',
-                Acl::hasPermission($toVerifyPermission, $formId),
-                $route,
-                $formId
-            );
-
-            if ($hasPermission) {
+            if (\FluentForm\App\Services\ModernAdmin\Screens::canViewFormRoute($route, $formId)) {
                 return $this->renderFormInnerPages();
             } else {
                 return $this->app->view->render('admin.no_permission');
@@ -634,8 +668,7 @@ class Menu
 
     public function renderAllEntriesAdminRoute()
     {
-        wp_enqueue_script('fluentform_all_entries');
-        $this->app->view->render('admin.all_entries', []);
+        $this->app->view->render('admin.modern_entries', []);
     }
 
     public function renderFormInnerPages()
@@ -649,56 +682,27 @@ class Menu
             return;
         }
 
-        $formAdminMenus = [];
-
-        if (Acl::hasPermission('fluentform_forms_manager', $form_id)) {
-            $formAdminMenus = [
-                'editor' => [
-                    'slug'  => 'editor',
-                    'title' => __('Editor', 'fluentform'),
-                    'url'   => admin_url('admin.php?page=fluent_forms&form_id=' . $form_id . '&route=editor'),
-                ],
-                'settings' => [
-                    'slug'      => 'settings',
-                    'hash'      => 'basic_settings',
-                    'title'     => __('Settings & Integrations', 'fluentform'),
-                    'sub_route' => 'form_settings',
-                    'url'       => admin_url('admin.php?page=fluent_forms&form_id=' . $form_id . '&route=settings&sub_route=form_settings'),
-                ],
-            ];
-        }
-
-        if (Acl::hasPermission('fluentform_entries_viewer', $form_id)) {
-            $formAdminMenus['entries'] = [
-                'slug'  => 'entries',
-                'hash'  => '/',
-                'title' => __('Entries', 'fluentform'),
-                'url'   => admin_url('admin.php?page=fluent_forms&form_id=' . $form_id . '&route=entries'),
-            ];
-        }
-
-        $formAdminMenus = apply_filters_deprecated(
-            'fluentform_form_admin_menu',
-            [
-                $formAdminMenus,
-                $form_id,
-                $form,
-            ],
-            FLUENTFORM_FRAMEWORK_UPGRADE,
-            'fluentform/form_admin_menu',
-            'Use fluentform/form_admin_menu instead of fluentform_form_admin_menu.'
-        );
-
-        $formAdminMenus = apply_filters('fluentform/form_admin_menu', $formAdminMenus, $form_id, $form);
-
-        $route = sanitize_key($this->app->request->get('route'));
+        $hasTopbar = $this->hasEditorTopbar();
 
         $this->app->view->render('admin.form.form_wrapper', [
-            'route'      => $route,
-            'form_id'    => $form_id,
-            'form'       => $form,
-            'menu_items' => $formAdminMenus,
+            'route'         => sanitize_key($this->app->request->get('route')),
+            'form_id'       => $form_id,
+            'form'          => $form,
+            'menu_items'    => $hasTopbar ? [] : $this->formAdminMenus($form_id, $form),
+            'is_modern_bar' => $this->isModernEditorRoute(),
+            'has_topbar'    => $hasTopbar,
         ]);
+    }
+
+    private function formAdminMenus($form_id, $form)
+    {
+        $formAdminMenus = \FluentForm\App\Services\ModernAdmin\FormSettingsPage::filteredFormAdminMenus($form_id, $form);
+
+        if ($this->isModernEditorRoute()) {
+            return $this->modernEditorMenu($form_id, $form, $formAdminMenus);
+        }
+
+        return $formAdminMenus;
     }
 
     public function renderSettings($form_id)
@@ -770,6 +774,16 @@ class Menu
 
         $hasDoubleOptinEnable = 'yes' === ArrayHelper::get(get_option('_fluentform_double_optin_settings'), 'enabled');
 
+        // The predicate folds in Vite::isAvailable(), so a missing build falls through to the
+        // legacy rail rather than rendering an empty mount.
+        if (\FluentForm\App\Services\ModernAdmin\ModernAdmin::isModernFormSettingsScreen()) {
+            $this->app->view->render('admin.modern_form_settings', [
+                'form_id' => $form_id,
+            ]);
+
+            return;
+        }
+
         $this->app->view->render('admin.form.settings_wrapper', [
             'form_id'           => $form_id,
             'settings_menus'    => $settingsMenus,
@@ -834,51 +848,7 @@ class Menu
             (new ActivationHandler())->migrate();
         }
 
-        if (false !== ($allowForms = FormManagerService::getUserAllowedFormsScope())) {
-            $formsCount = wpFluent()->table('fluentform_forms')->whereIn('id', $allowForms ? $allowForms : [0])->count();
-        } else {
-            $formsCount = wpFluent()->table('fluentform_forms')->count();
-        }
-
-        $isDisabledAnalytics = apply_filters_deprecated(
-            'fluentform-disabled_analytics',
-            [
-                true,
-            ],
-            FLUENTFORM_FRAMEWORK_UPGRADE,
-            'fluentform/disabled_analytics',
-            'Use fluentform/disabled_analytics instead of fluentform-disabled_analytics.'
-        );
-
-        $data = [
-            'plugin'                  => $this->app->config->get('app.slug'),
-            'formsCount'              => $formsCount,
-            'hasPro'                  => defined('FLUENTFORMPRO'),
-            'upgrade_url'             => fluentform_upgrade_url(),
-            'adminUrl'                => admin_url('admin.php?page=fluent_forms'),
-            'adminUrlWithoutPageHash' => admin_url('admin.php'),
-            'isDisableAnalytics'      => $this->app->applyFilters('fluentform/disabled_analytics', $isDisabledAnalytics),
-            'plugin_public_url'       => fluentformMix(),
-            'siteUrl'                 => site_url(),
-        ];
-
-        if (defined('FLUENTFORMPRO')) {
-            $data['landing_page_enabled_forms']= Helper::getLandingPageEnabledForms();
-        }
-
-        $data = apply_filters_deprecated(
-            'fluent_all_forms_vars',
-            [
-                $data,
-            ],
-            FLUENTFORM_FRAMEWORK_UPGRADE,
-            'fluentform/all_forms_vars',
-            'Use fluentform/all_forms_vars instead of fluent_all_forms_vars.'
-        );
-
-        wp_localize_script('fluent_all_forms', 'FluentFormApp', apply_filters('fluentform/all_forms_vars', $data));
-
-        $this->app->view->render('admin.all_forms', []);
+        $this->app->view->render('admin.modern_all_forms', []);
     }
 
     public function renderEditor($form_id)
@@ -889,14 +859,135 @@ class Menu
         ]);
     }
 
+    /**
+     * The legacy top bar, as a REMOVABLE callable.
+     *
+     * Not a closure, so a modern host can unhook just this subscriber from `fluentform/global_menu`
+     * and still fire the rest of the hook. See ModernAdmin::fireGlobalMenu().
+     */
+    public static function renderGlobalMenuHook()
+    {
+        // A modern host draws its own nav; only the hooks the bar fires run, in this slot.
+        if (\FluentForm\App\Services\ModernAdmin\ModernAdmin::isFiringGlobalMenu()) {
+            \FluentForm\App\Services\ModernAdmin\ModernAdmin::fireAfterGlobalMenuHooks();
+
+            return;
+        }
+
+        (new static(wpFluentForm()))->renderGlobalMenu();
+    }
+
     public function renderDocs()
     {
-        (new DocumentationModule())->render(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped --
+        // The view documents which hooks it fires and why, like admin/modern_entries.php.
+        $this->app->view->render('admin.modern_support', []);
     }
 
     public function renderAddOns()
     {
+        // Also checks Vite::isAvailable() and `sub_page`, so a missing build or an add-on tab
+        // from `fluentform/addons_extra_menu` keeps the legacy renderer.
+        if (\FluentForm\App\Services\ModernAdmin\ModernAdmin::isModernIntegrationsScreen()) {
+            $this->app->view->render('admin.modern_integrations', []);
+            return;
+        }
         (new AddOnModule())->render();
+    }
+
+    private function isModernEditorRoute()
+    {
+        return 'editor' === sanitize_key($this->app->request->get('route'))
+            && \FluentForm\App\Services\ModernAdmin\ModernAdmin::isActive();
+    }
+
+    /**
+     * Every tab of the modern form nav (FormSettingsPage::formNav), so add-on tabs link their modern screen,
+     * plus legacy tabs it lacks, so tabs from the deprecated fluentform_form_admin_menu hook survive.
+     */
+    private function modernEditorMenu($formId, $form, $legacyMenus)
+    {
+        $items = [];
+        $settingsUrl = admin_url('admin.php?page=fluent_forms&form_id=' . (int) $formId . '&route=settings&sub_route=form_settings');
+
+        foreach (\FluentForm\App\Services\ModernAdmin\FormSettingsPage::formNav($formId, $form) as $tab) {
+            $url = ArrayHelper::get($tab, 'url');
+
+            $items[$tab['key']] = [
+                'slug'  => $tab['key'],
+                'title' => $tab['title'],
+                // Configuration is an in-app route on the modern settings page; from here it is that page.
+                'url'   => $url ? $url : $settingsUrl,
+            ];
+        }
+
+        // `conversational_design` is the classic Design page, which Appearance now is.
+        return $items + \FluentForm\App\Services\ModernAdmin\FormSettingsPage::injectedNav($legacyMenus);
+    }
+
+    /** A build that predates the top bar entry keeps the PHP bar rather than an empty header. */
+    private function hasEditorTopbar()
+    {
+        if (null === $this->hasEditorTopbar) {
+            $this->hasEditorTopbar = $this->isModernEditorRoute()
+                && \FluentForm\App\Services\ModernAdmin\Vite::isAvailable('src/editorTopbar.js');
+        }
+
+        return $this->hasEditorTopbar;
+    }
+
+    private function enqueueEditorTopbar($form)
+    {
+        $formId = (int) $form->id;
+        $formNav = [];
+
+        foreach ($this->formAdminMenus($formId, $form) as $key => $tab) {
+            $formNav[] = [
+                'key'      => $key,
+                'title'    => $tab['title'],
+                'url'      => $tab['url'] . (isset($tab['hash']) ? '#' . $tab['hash'] : ''),
+                'external' => true,
+            ];
+        }
+
+        // Scoped copy of the SPA styles: the SPA's own style.css restyles Element UI 2 classes the editor shares.
+        wp_enqueue_style(
+            'fluentform_editor_topbar_css',
+            fluentFormMix('admin-app/editor/editor-topbar.css'),
+            ['fluentform_editor_modern'],
+            FLUENTFORM_VERSION
+        );
+
+        \FluentForm\App\Services\ModernAdmin\Vite::enqueue('fluentform_editor_topbar', 'src/editorTopbar.js', array_merge(
+            \FluentForm\App\Services\ModernAdmin\Shell::vars($formId),
+            \FluentForm\App\Services\ModernAdmin\Nav::payload(),
+            [
+                'rest'       => Helper::getRestInfo(),
+                'form_id'    => $formId,
+                'form_title' => $form->title,
+                'is_conversion_form' => Helper::isConversionForm($formId),
+                'form_nav'   => $formNav,
+                'preview_url' => Helper::getPreviewUrl($formId),
+                'i18n'       => TranslationString::getModernAdminI18n(),
+                // No SPA router here: search results and links load their page.
+                'single_page' => false,
+            ]
+        ));
+        wp_dequeue_style('fluentform_editor_topbar-style');
+    }
+
+    /** Flag-gated modern look for the legacy Vue 2 editor: one stylesheet scoped to a body class. */
+    private function enqueueModernEditorSkin()
+    {
+        wp_enqueue_style(
+            'fluentform_editor_modern',
+            fluentFormMix('admin-app/editor/editor-skin.css'),
+            ['fluentform_editor_sass', 'fluentform_editor_style'],
+            FLUENTFORM_VERSION
+        );
+
+        add_filter('admin_body_class', function ($classes) {
+            return $classes . ' ff_editor_modern';
+        });
     }
 
     private function enqueueEditorAssets()
@@ -923,6 +1014,14 @@ class Menu
 
         wp_enqueue_style('fluentform_editor_sass');
         wp_enqueue_style('fluentform_editor_style');
+
+        if ($this->isModernEditorRoute()) {
+            $this->enqueueModernEditorSkin();
+        }
+
+        if ($this->hasEditorTopbar()) {
+            $this->enqueueEditorTopbar($form);
+        }
 
         $pluginSlug = $this->app->config->get('app.slug');
 
@@ -960,18 +1059,14 @@ class Menu
                         $form
                     );
 
-                    // Shape check, not truthiness: a listener that returns false
-                    // to remove an element can be handed to a LATER listener on
-                    // the same hook, whose `$item['settings'][...] = ...` makes
-                    // PHP auto-vivify false into a truthy, element-less array.
-                    // A plain falsy test would then keep that malformed stub and
-                    // read $formField['element'] off it a few lines below.
+                    // Shape check, not truthiness: a later listener writing into a false item auto-vivifies
+                    // it into a truthy array with no element.
                     if (!is_array($formField) || !isset($formField['element'])) {
                         unset($formFields['fields'][$index]);
                         continue;
                     }
 
-                    if ('container' == $formField['element']) {
+                    if ('container' === $formField['element']) {
                         $columns = $formField['columns'];
                         foreach ($columns as $columnIndex => $column) {
                             foreach ($column['fields'] as $fieldIndex => $columnField) {
@@ -1020,7 +1115,7 @@ class Menu
                 }
 
                 $formFields['fields'] = array_values($formFields['fields']);
-                $formFields = json_encode($formFields, true);
+                $formFields = wp_json_encode($formFields, JSON_HEX_TAG);
             }
 
             $form->form_fields = $formFields;
@@ -1119,18 +1214,22 @@ class Menu
      */
     public function renderGlobalSettings()
     {
+        if (\FluentForm\App\Services\ModernAdmin\ModernAdmin::isModernSettingsScreen()) {
+            // No FluentFormApp localization and no editor enqueue: the modern
+            // payload ships from the enqueue branch above, against a handle
+            // this path deliberately does not register.
+            $this->app->view->render('admin.modern_settings');
+
+            return;
+        }
+
         if (function_exists('wp_enqueue_editor')) {
             add_filter('user_can_richedit', '__return_true');
             wp_enqueue_editor();
             wp_enqueue_media();
         }
 
-        // Fire an event letting others know the current component
-        // that fluentform is rendering for the global settings
-        // page. So that they can hook and load their custom
-        // components on this page dynamically & easily.
-        // N.B. native 'components' will always use
-        // 'settings' as their current component.
+        // Lets add-ons load their own components on the global settings page; native ones use 'settings'.
         $currentComponent =  $this->app->request->get('component', 'settings');
 
         $currentComponent = apply_filters_deprecated('fluentform_global_settings_current_component', [
@@ -1188,51 +1287,42 @@ class Menu
 
     public function renderTransfer()
     {
-        $allowForms = FormManagerService::getUserAllowedFormsScope();
-        $forms = wpFluent()->table('fluentform_forms')
-            ->orderBy('id', 'desc')
-            ->select(['id', 'title'])
-            ->when(false !== $allowForms, function ($q) use ($allowForms) {
-                return $q->whereIn('id', $allowForms ? $allowForms : [0]);
-            })
-            ->get();
-
-        wp_localize_script('fluentform-transfer-js', 'FluentFormApp', [
-            'plugin'       => $this->app->config->get('app.slug'),
-            'forms'        => $forms,
-            'upgrade_url'  => fluentform_upgrade_url(),
-            'hasPro'       => defined('FLUENTFORMPRO'),
-            'transfer_str' => TranslationString::getTransferModuleI18n(),
-            'source_query' => sanitize_text_field($this->app->request->get('source')),
-            'status_query' => sanitize_text_field($this->app->request->get('status')),
-            'date_start_query' => sanitize_text_field($this->app->request->get('start_date')),
-            'date_end_query' => sanitize_text_field($this->app->request->get('end_date')),
-            'has_entries_import' => defined('FLUENTFORMPRO') && version_compare(FLUENTFORMPRO_VERSION, '5.1.7', '>='),
-        ]);
-
-        $this->app->view->render('admin.tools.index');
+        $this->app->view->render('admin.modern_tools');
     }
 
     public function addPreviewButton($formId)
     {
+        // The modern top bar has its own preview button.
+        if ($this->hasEditorTopbar()) {
+            return;
+        }
+
         $previewUrl = Helper::getPreviewUrl($formId);
         $previewText = __('Preview & Design', 'fluentform');
+        if ($this->isModernEditorRoute()) {
+            $previewUrl = remove_query_arg('design_mode', $previewUrl);
+            $previewText = __('Preview saved form', 'fluentform');
+        }
         $formId = (int) $formId;
         if (Helper::isConversionForm($formId)) {
             $previewText = __('Preview', 'fluentform');
         }
-        echo '<a target="_blank" class="el-button el-button--info is-plain" href="' . esc_url($previewUrl) . '"><i class="ff-icon ff-icon-eye-filled fs-15"></i> <span>' . esc_attr($previewText) . '</span></a>';
+        echo '<a target="_blank" rel="noopener" class="el-button el-button--info is-plain" href="' . esc_url($previewUrl) . '"><i class="ff-icon ff-icon-eye-filled fs-15"></i> <span>' . esc_attr($previewText) . '</span></a>';
     }
 
     public function addCopyShortcodeButton($formId)
     {
+        // The modern top bar has its own copy-shortcode button.
+        if ($this->hasEditorTopbar()) {
+            return;
+        }
+
         $formId = (int) $formId;
         $shortcode = '[fluentform id="' . $formId . '"]';
         if (Helper::isConversionForm($formId)) {
             $shortcode = '[fluentform type="conversational" id="' . $formId . '"]';
         }
         echo '<button title="' . esc_attr__('Click to Copy', 'fluentform') . '" class="ff_shortcode_btn ff_shortcode_btn_md copy truncate" data-clipboard-text=\'' . $shortcode . '\'><i class="el-icon el-icon-document-copy"></i> ' . $shortcode . '</button>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $shortcode is escaped before being passed in.
-        return;
     }
 
     public function commonAction()
@@ -1245,11 +1335,10 @@ class Menu
             'fluent_forms_docs',
         ];
 
-        $page = sanitize_text_field($this->app->request->get('page'));
+        $page = Helper::getAdminPageSlug();
 
-        if ($page && in_array($page, $fluentFormPages)) {
-            // Let's deregister existing vuejs by other devs
-            // Other devs should not regis
+        if ($page && in_array($page, $fluentFormPages, true)) {
+            // Other plugins' Vue builds clash with ours on these pages.
             add_action('admin_print_scripts', function () {
                 wp_dequeue_script('vuejs');
                 wp_dequeue_script('vue');

@@ -17,6 +17,7 @@ class GlobalSettingsHelper
 
         if ('clear-settings' == $data) {
             delete_option('_fluentform_reCaptcha_details');
+            delete_option('_fluentform_reCaptcha_enabled');
 
             update_option('_fluentform_reCaptcha_keys_status', false, 'no');
 
@@ -83,6 +84,7 @@ class GlobalSettingsHelper
 
         if ('clear-settings' == $data) {
             delete_option('_fluentform_hCaptcha_details');
+            delete_option('_fluentform_hCaptcha_enabled');
 
             update_option('_fluentform_hCaptcha_keys_status', false, 'no');
 
@@ -146,6 +148,7 @@ class GlobalSettingsHelper
 
         if ('clear-settings' == $data) {
             delete_option('_fluentform_cleantalk_details');
+            delete_option('_fluentform_cleantalk_enabled');
 
             return([
                 'message' => __('Your CleanTalk settings are deleted.', 'fluentform'),
@@ -197,12 +200,40 @@ class GlobalSettingsHelper
         ]);
     }
 
+    /**
+     * Turns a captcha provider on or off without touching its keys.
+     *
+     * @param array $attributes ['captchaSwitch' => ['provider' => 'hCaptcha', 'enabled' => 'yes'|'no']]
+     * @return array
+     */
+    public function storeCaptchaSwitch($attributes)
+    {
+        $data = Arr::get($attributes, 'captchaSwitch');
+        $provider = is_array($data) ? Arr::get($data, 'provider') : '';
+        $enabled = is_array($data) ? Arr::get($data, 'enabled') : '';
+
+        if (!in_array($provider, ['reCaptcha', 'hCaptcha', 'turnstile', 'cleantalk'], true) || !in_array($enabled, ['yes', 'no'], true)) {
+            return [
+                'message' => __('Invalid CAPTCHA switch.', 'fluentform'),
+                'status'  => false,
+            ];
+        }
+
+        update_option('_fluentform_' . $provider . '_enabled', $enabled, 'no');
+
+        return [
+            'message' => 'yes' === $enabled ? __('CAPTCHA turned on.', 'fluentform') : __('CAPTCHA turned off.', 'fluentform'),
+            'status'  => true,
+        ];
+    }
+
     public function storeTurnstile($attributes)
     {
         $data = Arr::get($attributes, 'turnstile');
 
         if ('clear-settings' == $data) {
             delete_option('_fluentform_turnstile_details');
+            delete_option('_fluentform_turnstile_enabled');
 
             update_option('_fluentform_turnstile_keys_status', false, 'no');
 

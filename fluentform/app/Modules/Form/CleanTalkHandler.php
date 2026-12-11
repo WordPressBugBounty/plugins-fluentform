@@ -3,6 +3,7 @@
 namespace FluentForm\App\Modules\Form;
 
 use Cleantalk\Antispam\CleantalkRequest;
+use FluentForm\App\Helpers\Helper;
 use FluentForm\Framework\Helpers\ArrayHelper;
 
 class CleanTalkHandler
@@ -163,7 +164,7 @@ class CleanTalkHandler
     public static function isCleantalkActivated()
     {
         $settings = get_option('_fluentform_cleantalk_details');
-        return $settings && ArrayHelper::get($settings, 'status');
+        return $settings && ArrayHelper::get($settings, 'status') && !Helper::isCaptchaSwitchedOff('cleantalk');
     }
 
     public static function isEnabled()

@@ -5,6 +5,20 @@ namespace FluentForm\App\Models;
 use FluentForm\App\Helpers\Helper;
 
 // phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- This class uses custom meta table (fluentform_submission_meta), not WordPress postmeta
+/**
+ * Columns from database/Migrations/SubmissionMeta.php, read through the ORM's magic __get.
+ *
+ * @property int $id
+ * @property int|null $response_id
+ * @property int|null $form_id
+ * @property string|null $meta_key
+ * @property string|null $value
+ * @property string|null $status
+ * @property int|null $user_id
+ * @property string|null $name
+ * @property string|null $created_at
+ * @property string|null $updated_at
+ */
 class SubmissionMeta extends Model
 {
     /**
@@ -35,7 +49,7 @@ class SubmissionMeta extends Model
     }
 
 
-    public static function retrieve($key, $submissionId = null, $default  = null)
+    public static function retrieve($key, $submissionId = null, $defaultValue = null)
     {
         $meta = static::when($submissionId, function ($q) use ($submissionId) {
             return $q->where('response_id', $submissionId);
@@ -47,7 +61,7 @@ class SubmissionMeta extends Model
             return Helper::safeUnserialize($meta->value);
         }
 
-        return $default;
+        return $defaultValue;
     }
 
     public static function persist($submissionId, $metaKey, $metaValue, $formId = null)
@@ -79,10 +93,10 @@ class SubmissionMeta extends Model
         if ($record) {
             $values = json_decode($record->value);
             $values[] = $metaValue;
-            $record->value = json_encode($values);
+            $record->value = wp_json_encode($values);
             $record->save();
         } else {
-            $metaValue = json_encode([$metaValue]);
+            $metaValue = wp_json_encode([$metaValue]);
 
             $record = static::create([
                 'response_id' => $submissionId,

@@ -67,6 +67,8 @@ class SubmitButton extends BaseComponent
             ArrayHelper::get($data, 'attributes.class', ''),
         ];
 
+        // The colour rule stays keyed to this; its :not(.ff_btn_no_style) guard keeps it inert under an inherited theme.
+        $configuredStyle = $btnStyle;
         $loadDefaultFluentStyle = 'ffs_inherit_theme' != $form->theme;
         if (!$loadDefaultFluentStyle) {
             $btnStyle = 'no_style';
@@ -117,7 +119,7 @@ class SubmitButton extends BaseComponent
             if ($hoverStates) {
                 $styles .= 'form.fluent_form_' . $form->id . ' .wpf_has_custom_css.ff-btn-submit:hover { ' . $hoverStates . ' } ';
             }
-        } elseif ('no_style' != $btnStyle) {
+        } elseif ('no_style' != $configuredStyle) {
             $bgColor = esc_attr(ArrayHelper::get($data, 'settings.background_color'));
             $bgColor = str_replace('#1a7efb', 'var(--fluentform-primary)', $bgColor);
             $styles .= 'form.fluent_form_' . $form->id . ' .ff-btn-submit:not(.ff_btn_no_style) { background-color: ' . $bgColor . '; color: ' . esc_attr(ArrayHelper::get($data, 'settings.color')) . '; }';

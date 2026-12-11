@@ -11,16 +11,33 @@ class ReportController extends Controller
     private function sanitizeReportAttributes($formId = null)
     {
         $sanitizeMap = [
-            'period'   => 'sanitize_text_field',
-            'group_by' => 'sanitize_text_field',
-            'status'   => 'sanitize_text_field',
+            'period'         => 'sanitize_text_field',
+            'group_by'       => 'sanitize_text_field',
+            'status'         => 'sanitize_text_field',
+            // Scalar, so the map reaches it. `statuses` is an array and needs
+            // the explicit pass below.
+            'entry_status'   => 'sanitize_text_field',
+            // Opt-in for the tile aggregates. Boolean, so a caller cannot use
+            // it to reach anything it could not already read — the counts run
+            // over the same window and the same allowed-forms scope the chart
+            // itself does.
+            'include_counts' => 'rest_sanitize_boolean',
         ];
 
         $attributes = fluentform_backend_sanitizer($this->request->all(), $sanitizeMap);
         $requestFormId = $this->request->get('form_id');
 
-        if (isset($attributes['date_range']) && is_array($attributes['date_range'])) {
-            $attributes['date_range'] = array_map('sanitize_text_field', $attributes['date_range']);
+        // Both of these are ARRAYS, and fluentform_backend_sanitizer recurses
+        // into an array and then looks the map up by the LEAF key (0, 1, …) —
+        // never by the parent. A `'statuses' => 'sanitize_text_field'` entry in
+        // the map above would therefore be a no-op, which is why date_range has
+        // always needed its own pass. Both values reach the query builder as
+        // bound parameters either way; this is defence in depth, not a fix for
+        // a filtering bug.
+        foreach (['date_range', 'statuses'] as $arrayKey) {
+            if (isset($attributes[$arrayKey]) && is_array($attributes[$arrayKey])) {
+                $attributes[$arrayKey] = array_map('sanitize_text_field', $attributes[$arrayKey]);
+            }
         }
 
         $resolvedFormId = Acl::normalizeFormId($formId);

@@ -211,22 +211,40 @@ class StripeHandler
         return $settings['is_active'] == 'yes';
     }
 
+    /**
+     * Keys, mode and provider are kept whether Stripe is on or off; only the
+     * account lookups wait for it to be on.
+     */
     public function sanitizeGlobalSettings($settings)
     {
-        if ($settings['is_active'] != 'yes') {
-            return [
-                'test_publishable_key' => '',
-                'test_secret_key'      => '',
-                'live_publishable_key' => '',
-                'live_secret_key'      => '',
-                'payment_mode'         => 'test',
-                'is_active'            => 'no',
-                'provider'             => 'connect' // api_keys
-            ];
-        }
-
         $prevSettings = StripeSettings::getSettings(true);
 
+        if (ArrayHelper::get($settings, 'is_active') === 'yes') {
+            $settings = $this->withAccountCountries($settings, $prevSettings);
+        }
+
+        if (ArrayHelper::get($settings, 'test_secret_key') == 'ENCRYPTED_KEY') {
+            $settings['test_secret_key'] = ArrayHelper::get($prevSettings, 'test_secret_key', '');
+        }
+
+        if (ArrayHelper::get($settings, 'live_secret_key') == 'ENCRYPTED_KEY') {
+            $settings['live_secret_key'] = ArrayHelper::get($prevSettings, 'live_secret_key', '');
+        }
+
+        $settings = StripeSettings::encryptKeys($settings);
+
+        return StripeSettings::preserveUnreadableKeys($settings);
+    }
+
+    /**
+     * Connected and platform account countries, read with the stored secret for the stored mode.
+     *
+     * @param array $settings
+     * @param array $prevSettings
+     * @return array
+     */
+    protected function withAccountCountries($settings, $prevSettings)
+    {
         $accountId = ArrayHelper::get($prevSettings, 'test_account_id');
         $token = ArrayHelper::get($prevSettings, 'test_secret_key');
         if (ArrayHelper::get($prevSettings, 'payment_mode') === 'live') {
@@ -234,29 +252,17 @@ class StripeHandler
             $token = ArrayHelper::get($prevSettings, 'live_secret_key');
         }
 
-        // Fetch connected account details
         $connectedAccountDetails = Account::retrive($accountId, $token);
         if ($connectedAccountDetails && isset($connectedAccountDetails->country)) {
             $settings['connected_account_country'] = $connectedAccountDetails->country;
         }
 
-        // Fetch platform account details
         $platformAccountDetails = Account::retrive('', $token);
         if ($platformAccountDetails && isset($platformAccountDetails->country)) {
             $settings['platform_account_country'] = $platformAccountDetails->country;
         }
 
-        if ($settings['test_secret_key'] == 'ENCRYPTED_KEY') {
-            $settings['test_secret_key'] = $prevSettings['test_secret_key'];
-        }
-
-        if ($settings['live_secret_key'] == 'ENCRYPTED_KEY') {
-            $settings['live_secret_key'] = $prevSettings['live_secret_key'];
-        }
-
-        $settings = StripeSettings::encryptKeys($settings);
-
-        return StripeSettings::preserveUnreadableKeys($settings);
+        return $settings;
     }
 
 }

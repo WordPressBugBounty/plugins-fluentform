@@ -80,7 +80,11 @@ class FormSettingsController extends Controller
         $attributes = $this->request->all();
         $attributes['form_id'] = (int) $formId;
 
-        $settingsService->remove($attributes);
+        try {
+            $settingsService->remove($attributes);
+        } catch (ValidationException $exception) {
+            return $this->sendError($exception->errors(), 422);
+        }
 
         return $this->sendSuccess([]);
     }

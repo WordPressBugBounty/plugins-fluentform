@@ -110,10 +110,15 @@ $app->addAction('fluentform/form_application_view_entries', function ($form_id) 
     (new \FluentForm\App\Modules\Entries\EntryViewRenderer())->renderEntries($form_id);
 });
 
-$app->addAction('fluentform/after_form_navigation', function ($form_id) use ($app) {
+$app->addAction('fluentform/after_form_navigation', function ($form_id, $route = '') use ($app) {
+    // These screens draw their own Copy Shortcode and Preview buttons.
+    if (\FluentForm\App\Services\ModernAdmin\ModernAdmin::hidesClassicFormMenu($route)) {
+        return;
+    }
+
     (new \FluentForm\App\Modules\Registerer\Menu($app))->addCopyShortcodeButton($form_id);
     (new \FluentForm\App\Modules\Registerer\Menu($app))->addPreviewButton($form_id);
-});
+}, 10, 2);
 
 $app->addAction('media_buttons', function () {
     (new \FluentForm\App\Modules\EditorButtonModule())->addButton();
@@ -123,16 +128,29 @@ $app->addAction('media_buttons', function () {
  * Addons Page
  */
 $app->addAction('fluentform/addons_page_render_fluentform_add_ons', function () {
-    (new \FluentForm\App\Modules\AddOnModule())->showFluentAddOns();
+    (new \FluentForm\App\Modules\AddOnModule())->getGlobalAddOns();
 });
 
 $app->addAction('fluentform/addons_page_render_suggested_plugins', function () {
     (new \FluentForm\App\Modules\AddOnModule())->showSuggestedPlugins();
 });
 
+// Split in two, deliberately.
+//
+// `fluentform/global_menu` is not a navigation hook — it is a navigation hook
+// AND a notice surface AND the place the scheduled-actions migration and two
+// cron registrations happen, plus whatever third parties have attached. The modern
+// admin screens mount their own <AppNav>, so they need everything on this hook
+// EXCEPT the legacy bar: the bar's own callable skips drawing while
+// ModernAdmin::fireGlobalMenu() runs, and fires only the after-menu hooks.
+//
+// Plain add_action(), NOT $app->addAction(): the framework's parseHookHandler()
+// resolves an array handler through the container, so `[Menu::class, 'method']`
+// is stored as `[<Menu instance>, 'method']`, and a site's remove_action() by
+// class-string (to hide the bar) would silently match nothing.
+add_action('fluentform/global_menu', [\FluentForm\App\Modules\Registerer\Menu::class, 'renderGlobalMenuHook']);
+
 $app->addAction('fluentform/global_menu', function () use ($app) {
-    $menu = new \FluentForm\App\Modules\Registerer\Menu($app);
-    $menu->renderGlobalMenu();
     if ('yes' != get_option('fluentform_scheduled_actions_migrated')) {
         \FluentForm\Database\Migrations\ScheduledActions::migrate();
     }
@@ -819,6 +837,10 @@ add_action('wp', function () use ($app) {
     $fluentFormPages = $app->request->get('fluent_forms_pages') || $app->request->get('fluentform_pages');
 
     if ($fluentFormPages) {
+        show_admin_bar(false);
+        remove_action('wp_head', 'print_emoji_detection_script', 7);
+        remove_action('wp_print_styles', 'print_emoji_styles');
+        remove_action('wp_enqueue_scripts', 'wp_enqueue_emoji_styles');
         add_action('wp_enqueue_scripts', function () use ($app) {
             wp_enqueue_script('jquery');
             wp_enqueue_script(
@@ -857,8 +879,14 @@ add_action('wp', function () use ($app) {
                 wp_enqueue_style('fluentform-public-default');
             }
             wp_enqueue_script('fluent-form-submission');
-            wp_enqueue_style('fluent-form-preview', fluentFormMix('css/preview.css'), [], FLUENTFORM_VERSION);
-            if (!defined('FLUENTFORMPRO')) {
+            // The framed preview must render like the live site; the classic page's `*` reset would strip theme spacing.
+            if (!\FluentForm\App\Helpers\Helper::isFramedPreview()) {
+                wp_enqueue_style('fluent-form-preview', fluentFormMix('css/preview.css'), [], FLUENTFORM_VERSION);
+                if (\FluentForm\App\Services\ModernAdmin\ModernAdmin::isActive()) {
+                    wp_enqueue_style('fluent-form-appearance-modern', fluentFormMix('admin-app/editor/appearance-skin.css'), ['fluent-form-preview'], FLUENTFORM_VERSION);
+                }
+            }
+            if (!defined('FLUENTFORMPRO') && !\FluentForm\App\Services\ModernAdmin\ModernAdmin::isActive()) {
                 wp_enqueue_script(
                     'fluentform-preview_app',
                     fluentFormMix('js/form_preview_app.js'),
@@ -1117,7 +1145,7 @@ add_action('wp', function () {
 add_filter('cron_schedules', function ($schedules) {
     $schedules['ff_every_five_minutes'] = [
         'interval' => 300,
-        'display'  => 'Every 5 minutes (FluentForm)',
+        'display'  => 'Every 5 minutes (Fluent Forms)',
     ];
 
     return $schedules;

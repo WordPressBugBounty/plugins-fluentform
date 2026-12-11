@@ -205,7 +205,7 @@ class FormCssJs
                             try {
                                 <?php echo fluentform_kses_js($customJS); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fluentform_kses_js() removes script tags, JS is safe in script context ?>
                             } catch (e) {
-                                console.warn('Error in custom JS of Fluentform ID: ' + formId);
+                                console.warn('Error in custom JS of Fluent Forms ID: ' + formId);
                                 console.error(e);
                             }
                         });

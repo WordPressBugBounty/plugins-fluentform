@@ -95,6 +95,7 @@ abstract class IntegrationManagerController extends IntegrationManagerHelper
         add_filter('fluentform/global_notification_types', [$this, 'addNotificationType'], $this->priority);
         
         add_filter('fluentform/get_available_form_integrations', [$this, 'pushIntegration'], $this->priority, 2);
+        add_filter('fluentform/get_available_form_integrations', [$this, 'pushIntegrationDetails'], $this->priority + 1, 2);
         
         add_filter('fluentform/global_notification_feed_' . $this->settingsKey, [$this, 'setFeedAttributes'], 10, 2);
         
@@ -197,6 +198,28 @@ abstract class IntegrationManagerController extends IntegrationManagerHelper
     abstract public function getIntegrationDefaults($settings, $formId);
     
     abstract public function pushIntegration($integrations, $formId);
+
+    /**
+     * Carry the add-on description and the modern route of its global settings into the
+     * form catalogue, unless pushIntegration() set them.
+     *
+     * @param array $integrations
+     * @param int   $formId
+     * @return array
+     */
+    public function pushIntegrationDetails($integrations, $formId)
+    {
+        if (!isset($integrations[$this->integrationKey])) {
+            return $integrations;
+        }
+        if (empty($integrations[$this->integrationKey]['description'])) {
+            $integrations[$this->integrationKey]['description'] = $this->description;
+        }
+        if ($this->hasGlobalMenu && 'yes' != $this->disableGlobalSettings && empty($integrations[$this->integrationKey]['global_configure_route'])) {
+            $integrations[$this->integrationKey]['global_configure_route'] = '/integrations/' . rawurlencode($this->integrationKey) . '/settings';
+        }
+        return $integrations;
+    }
     
     abstract public function getSettingsFields($settings, $formId);
     

@@ -72,8 +72,17 @@ class GlobalIntegrationController extends Controller
     {
         try {
             $globalIntegrationService->updateModuleStatus($this->request->get());
+
+            // The EFFECTIVE state, not an echo of the request.
+            // `fluentform/is_integration_enabled_<key>` can veto the stored
+            // flag, and updateModuleStatus() writes the option without
+            // consulting it — so a vetoed enable would otherwise report success
+            // while the integration stays off until the next page load.
+            $moduleKey = sanitize_text_field(Arr::get($this->request->get(), 'module_key'));
+
             return $this->sendSuccess([
                 'message' => __('Status successfully updated', 'fluentform'),
+                'enabled' => $globalIntegrationService->isEnabled($moduleKey) ? 'yes' : 'no',
             ], 200);
         } catch (Exception $e) {
             return $this->sendError([

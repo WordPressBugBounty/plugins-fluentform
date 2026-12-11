@@ -18,10 +18,11 @@ class StripeKeyNotice
 
     protected static function shouldRegister()
     {
-        if (!Helper::isFluentAdminPage() || wp_doing_ajax()) {
-            return false;
-        }
+        return Helper::isFluentAdminPage() && !wp_doing_ajax() && static::isEligible();
+    }
 
+    public static function isEligible()
+    {
         return get_option('fluentform_stripe_key_decrypt_failed') === 'yes';
     }
 
@@ -32,7 +33,7 @@ class StripeKeyNotice
         $notice->showNotice();
     }
 
-    private static function getMessage()
+    public static function getMessage()
     {
         $message = __(
             'Fluent Forms could not read your saved Stripe keys. This can happen after a hosting or security change that rotates WordPress security keys. Please re-enter your Stripe keys to keep accepting payments.',
@@ -45,11 +46,13 @@ class StripeKeyNotice
             'message' => $message,
             'links'   => [
                 [
+                    'type'     => 'link',
                     'href'     => admin_url('admin.php?page=fluent_forms_settings#payments/payment_methods'),
                     'btn_text' => __('Fix Stripe Keys', 'fluentform'),
                     'btn_atts' => 'class="mr-1 el-button--success el-button--mini"',
                 ],
                 [
+                    'type'     => 'snooze',
                     'href'     => admin_url('admin.php?page=fluent_forms'),
                     'btn_text' => __('Dismiss', 'fluentform'),
                     'btn_atts' => 'class="text-button el-button--mini ff_nag_cross" data-notice_type="temp" data-notice_name="stripe_key_decrypt_failed"',

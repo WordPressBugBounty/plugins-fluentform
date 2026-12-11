@@ -9,6 +9,8 @@ use FluentForm\App\Models\Submission;
 use FluentForm\App\Models\SubmissionMeta;
 use FluentForm\App\Services\FormBuilder\Components\SelectCountry;
 use FluentForm\App\Services\FormBuilder\ShortCodeParser;
+use FluentForm\App\Services\ModernAdmin\FormSettingsPage;
+use FluentForm\App\Services\ModernAdmin\ModernAdmin;
 use FluentForm\Framework\Helpers\ArrayHelper;
 use FluentForm\App\Helpers\Traits\GlobalDefaultMessages;
 use FluentForm\Framework\Support\Arr;
@@ -557,6 +559,18 @@ class Helper
         static::$tabIndex = 0;
     }
 
+    /**
+     * The wp-admin `page` slug from the query string.
+     * WordPress authorizes only `$_GET['page']`; the request object lets POST override it.
+     *
+     * @return string
+     */
+    public static function getAdminPageSlug()
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only screen routing.
+        return isset($_GET['page']) ? sanitize_text_field(wp_unslash($_GET['page'])) : '';
+    }
+
     public static function isFluentAdminPage()
     {
         $fluentPages = [
@@ -572,7 +586,7 @@ class Helper
 
         $status = true;
 
-        $page = wpFluentForm('request')->get('page');
+        $page = static::getAdminPageSlug();
 
         if (!$page || !in_array($page, $fluentPages)) {
             $status = false;
@@ -996,12 +1010,12 @@ class Helper
         if ('conversational' == $type) {
             return static::getConversionUrl($formId);
         } elseif ('classic' == $type) {
-            return site_url('?fluent_forms_pages=1&design_mode=1&preview_id=' . $formId) . '#ff_preview';
+            return static::classicPreviewUrl($formId);
         } elseif (static::isConversionForm($formId)) {
                 return static::getConversionUrl($formId);
         }
 
-        return site_url('?fluent_forms_pages=1&design_mode=1&preview_id=' . $formId) . '#ff_preview';
+        return static::classicPreviewUrl($formId);
     }
 
     public static function getFormAdminPermalink($route, $form)
@@ -1014,8 +1028,68 @@ class Helper
     public static function getFormSettingsUrl($form)
     {
         $baseUrl = admin_url('admin.php?page=fluent_forms');
+        $url = $baseUrl . '&form_id=' . $form->id . '&route=settings&sub_route=form_settings';
 
-        return $baseUrl . '&form_id=' . $form->id . '&route=settings&sub_route=form_settings#basic_settings';
+        // `basic_settings` is a Vue 2 tab id. modern routes by hash and knows nothing of it, so it
+        // would land on an unknown route; with no hash its router picks its own first screen.
+        if (ModernAdmin::isActive()) {
+            return $url;
+        }
+
+        return $url . '#basic_settings';
+    }
+
+    /**
+     * What the forms list calls the settings screen.
+     *
+     * The modern admin renamed it Configuration, on the screen's own tab and in its nav, so a list still
+     * saying Settings points at a screen by a name it no longer uses.
+     */
+    public static function getFormSettingsLabel()
+    {
+        return ModernAdmin::isActive()
+            ? __('Configuration', 'fluentform')
+            : __('Settings', 'fluentform');
+    }
+
+    /**
+     * Appearance, which only exists in modern.
+     *
+     * Legacy has no such screen - its styling lives inside the preview page - so this is empty
+     * there and the forms list simply does not render the link.
+     */
+    public static function getFormAppearanceUrl($form)
+    {
+        if (!ModernAdmin::isActive()) {
+            return '';
+        }
+
+        return admin_url('admin.php' . FormSettingsPage::appearancePath($form->id));
+    }
+
+    /**
+     * The form's Integrations tab, which only exists in modern.
+     *
+     * Empty off modern, like the appearance link, so the forms list simply does not render it.
+     */
+    public static function getFormIntegrationsUrl($form)
+    {
+        if (!ModernAdmin::isActive()) {
+            return '';
+        }
+
+        return admin_url('admin.php' . FormSettingsPage::integrationsPath($form->id));
+    }
+
+    protected static function classicPreviewUrl($formId)
+    {
+        return site_url('?fluent_forms_pages=1&design_mode=1&preview_id=' . $formId) . '#ff_preview';
+    }
+
+    // Set only on the Appearance iframe URL; Sec-Fetch-Dest is absent on plain-HTTP sites.
+    public static function isFramedPreview()
+    {
+        return (bool) wpFluentForm('request')->get('ff_framed');
     }
 
     private static function getConversionUrl($formId)
@@ -1312,7 +1386,8 @@ class Helper
     public static function getLogInitiator($action, $type = 'log')
     {
         if ('log' === $type) {
-            $title = ucwords(implode(' ', preg_split('/(?=[A-Z])/', $action)));
+            $words = preg_split('/(?<=[^A-Z\s])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/', $action);
+            $title = ucwords(implode(' ', $words));
         } else {
             $title = ucwords(
                 str_replace(
@@ -1334,6 +1409,31 @@ class Helper
     public static function isAutoloadCaptchaEnabled()
     {
         return ArrayHelper::get(get_option('_fluentform_global_form_settings'), 'misc.autoload_captcha');
+    }
+
+    /**
+     * Whether the admin switched this captcha provider off on CAPTCHA services.
+     * No stored switch means on, so sites that never used it keep working.
+     *
+     * @param string $provider reCaptcha, hCaptcha, turnstile or cleantalk
+     * @return bool
+     */
+    public static function isCaptchaSwitchedOff($provider)
+    {
+        return 'no' === get_option('_fluentform_' . $provider . '_enabled');
+    }
+
+    /**
+     * Same as isCaptchaSwitchedOff(), keyed by the captcha's field type.
+     *
+     * @param string $type recaptcha, hcaptcha or turnstile; anything else is never off
+     * @return bool
+     */
+    public static function isCaptchaTypeSwitchedOff($type)
+    {
+        $providers = ['recaptcha' => 'reCaptcha', 'hcaptcha' => 'hCaptcha', 'turnstile' => 'turnstile'];
+
+        return isset($providers[$type]) && static::isCaptchaSwitchedOff($providers[$type]);
     }
 
     public static function isAutosaveEnabled()
@@ -1512,19 +1612,21 @@ class Helper
                     if ($skipValidationInputsWithOptions) {
                         break;
                     }
+                    // The raw marker, the legacy English prefix, or this field's own label prefix
+                    $isOtherValue = function ($value) use ($otherPrefix) {
+                        return $otherPrefix && (
+                            preg_match('/^__ff_other_.*__$/', $value) ||
+                            preg_match('/^Other:\s/', $value) ||
+                            0 === strpos($value, $otherPrefix)
+                        );
+                    };
                     if (is_array($inputValue)) {
-                        // Skip "Other" values — raw, localized or legacy English prefix
-                        $filteredValues = array_filter($inputValue, function ($value) use ($otherPrefix) {
-                            return !preg_match('/^__ff_other_.*__$/', $value) &&
-                                    !preg_match('/^Other:\s/', $value) &&
-                                    !($otherPrefix && 0 === strpos($value, $otherPrefix));
+                        $filteredValues = array_filter($inputValue, function ($value) use ($isOtherValue) {
+                            return !$isOtherValue($value);
                         });
                         $isValid = array_diff($filteredValues, $options);
                         $isValid = empty($isValid);
-                    } elseif (preg_match('/^__ff_other_.*__$/', $inputValue) ||
-                        preg_match('/^Other:\s/', $inputValue) ||
-                        ($otherPrefix && 0 === strpos($inputValue, $otherPrefix))) {
-                        // Accept "Other" values — raw, localized or legacy English prefix
+                    } elseif ($isOtherValue($inputValue)) {
                         $isValid = true;
                     } else {
                         $isValid = in_array($inputValue, $options);
@@ -1736,6 +1838,7 @@ class Helper
             '__square_verify_buyer_id',
             'ct_bot_detector_event_token',
             'ff_ct_form_load_time',
+            '__ff_share_key',
         ];
 
         return apply_filters('fluentform/white_listed_fields', $whiteListedFields, $formId);

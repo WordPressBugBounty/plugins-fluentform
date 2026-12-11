@@ -10,7 +10,7 @@ class OxyFluentFormWidget extends OxygenEl
 
     public function name()
     {
-        return __('Fluent Form', 'fluentform');
+        return __('Fluent Forms', 'fluentform');
     }
 
     public function slug()

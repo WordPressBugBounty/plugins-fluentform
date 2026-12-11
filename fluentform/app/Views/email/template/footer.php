@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 $poweredBy = apply_filters_deprecated(
     'fluentform_email_template_footer_credit',
     [
-        'Powered by <a href="https://wordpress.org/plugins/fluentform/">FluentForm</a>.',
+        'Powered by <a href="https://wordpress.org/plugins/fluentform/">Fluent Forms</a>.',
         $form,
         $notification
     ],

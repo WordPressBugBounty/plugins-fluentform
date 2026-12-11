@@ -169,6 +169,14 @@ class StripeListener
             return $this->settleAuthorizedCharge($charge, $transaction, $updateData);
         }
 
+        // A retry can turn a row into a subscription while an older one-time session is still payable.
+        // Only the intent an inline SCA attempt bound to the row may settle it here.
+        $isInlineScaCharge = in_array($transaction->status, ['intended', 'processing', 'failed'], true)
+            && $transaction->charge_id === $charge->payment_intent;
+        if ('subscription' === $transaction->transaction_type && !$isInlineScaCharge) {
+            return;
+        }
+
         Transaction::where('id', $transaction->id)->update($updateData);
 
         // We have to fire transaction paid hook here
@@ -216,6 +224,16 @@ class StripeListener
                 || ($current->charge_id && $current->charge_id !== $charge->payment_intent)
                 || strtolower($current->currency) !== strtolower($charge->currency)) {
                 return;
+            }
+            $latestSessionId = $current->charge_id ? null : StripeProcessor::getLatestSessionId($current->submission_id);
+            if ($latestSessionId) {
+                $latestSession = CheckoutSession::retrieve($latestSessionId, ['expand' => ['payment_intent']], $current->form_id);
+                if (!$latestSession || is_wp_error($latestSession)) {
+                    return $this->settlementRetryError();
+                }
+                if ($charge->payment_intent !== ($latestSession->payment_intent->id ?? '')) {
+                    return;
+                }
             }
             $transactionQuery = Transaction::where('id', $current->id)->where('status', $current->status);
             // Pending inline/card transactions keep their existing owner. The stored hosted
@@ -453,12 +471,13 @@ class StripeListener
 
         // A card declined inside hosted Checkout is retried on the Checkout page, so only a failed delayed debit is final.
         if ($sessionId && $this->isDelayedCharge($event->data->object)) {
+            $chargePaymentIntentId = $event->data->object->payment_intent ?? '';
             $event->data->object = (object) ['id' => $sessionId, 'metadata' => $meta];
-            $this->handleCheckoutSessionAsyncPaymentFailed($event);
+            $this->handleCheckoutSessionAsyncPaymentFailed($event, $chargePaymentIntentId);
         }
     }
 
-    private function handleCheckoutSessionAsyncPaymentFailed($event)
+    private function handleCheckoutSessionAsyncPaymentFailed($event, $chargePaymentIntentId = null)
     {
         $data = $event->data->object;
         $metaData = (array) $data->metadata;
@@ -469,12 +488,25 @@ class StripeListener
             return;
         }
 
+        if (null !== $chargePaymentIntentId && !$this->chargeBelongsToSession($chargePaymentIntentId, $session)) {
+            return;
+        }
+
         $submission = Submission::find(intval($session->client_reference_id));
         $transaction = $submission ? Transaction::bySubmission($submission->id)
             ->where('form_id', $submission->form_id)
             ->where('id', intval(ArrayHelper::get($metaData, 'transaction_id')))
             ->first() : null;
-        if (!$submission || !$transaction) {
+        if (!$submission || !$transaction || !$this->sessionBelongsToSubmissionForm($formId, $submission)) {
+            return;
+        }
+
+        if ('stripe' !== $submission->payment_method) {
+            return;
+        }
+
+        $latestSessionId = StripeProcessor::getLatestSessionId($submission->id);
+        if ($latestSessionId && $latestSessionId !== $session->id) {
             return;
         }
 
@@ -503,6 +535,19 @@ class StripeListener
         ]);
 
         $processor->fireFailureHooks($submission, $transaction, $submission->form_id, $session, 'async_payment_failed');
+    }
+
+    // metadata.form_id picks the Stripe account the session is read with,
+    // so a session read with another form's account must not touch this submission.
+    private function sessionBelongsToSubmissionForm($formId, $submission)
+    {
+        return intval($formId) === intval($submission->form_id);
+    }
+
+    // charge.failed metadata can be copied onto any charge, so only the session's own payment may fail it.
+    private function chargeBelongsToSession($chargePaymentIntentId, $session)
+    {
+        return is_string($chargePaymentIntentId) && '' !== $chargePaymentIntentId && $chargePaymentIntentId === ($session->payment_intent ?? '');
     }
 
     private function handleCheckoutSessionCompleted($event)
@@ -536,7 +581,7 @@ class StripeListener
         // let's get the pending submission
         $submission = Submission::find($submissionId);
 
-        if (!$submission) {
+        if (!$submission || !$this->sessionBelongsToSubmissionForm($formId, $submission)) {
             return;
         }
 

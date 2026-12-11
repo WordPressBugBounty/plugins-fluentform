@@ -26,6 +26,7 @@ $router->prefix('forms')->withPolicy('FormPolicy')->group(function ($router) {
         $router->delete('/', 'FormController@delete');
         $router->post('duplicate', 'FormController@duplicate');
         $router->post('convert', 'FormController@convert');
+        $router->post('embed', 'FormController@embed');
         $router->get('resources', 'FormController@resources');
         $router->get('pages', 'FormController@pages');
         $router->get('fields', 'FormController@fields');
@@ -81,6 +82,8 @@ $router->prefix('submissions')->withPolicy('SubmissionPolicy')->group(function (
 
         $router->get('notes', 'SubmissionNoteController@get');
         $router->post('notes', 'SubmissionNoteController@store');
+        $router->put('notes/{note_id}', 'SubmissionNoteController@update');
+        $router->delete('notes/{note_id}', 'SubmissionNoteController@remove');
 
         $router->get('submission-users', 'SubmissionController@submissionUsers');
         $router->post('update-submission-user', 'SubmissionController@updateSubmissionUser');
@@ -187,7 +190,7 @@ $router->prefix('report')->withPolicy('ReportPolicy')->group(function ($router) 
 /*
 * Review Query
 */
-$router->post('notice', 'AdminNoticeController@noticeActions')->withPolicy('FormPolicy');
+$router->post('notice', 'AdminNoticeController@noticeActions')->withPolicy('NoticePolicy');
 
 /*
 * Global Query
@@ -202,3 +205,9 @@ $router->prefix('suggested-plugins')->withPolicy('FormPolicy')->group(function (
     $router->post('install-plugin', 'SuggestedPluginsController@installPlugin');
     $router->post('activate-plugin', 'SuggestedPluginsController@activatePlugin');
 });
+
+/*
+* Modern admin: one screen's data, for in-app navigation
+*/
+$router->get('modern-admin/screen/{screen}', 'ModernAdminScreenController@show')->withPolicy('ModernAdminScreenPolicy');
+$router->get('modern-admin/notices', 'AdminNoticeController@ownedNotices')->withPolicy('NoticePolicy');

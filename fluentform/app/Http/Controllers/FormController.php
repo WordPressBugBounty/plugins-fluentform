@@ -190,6 +190,15 @@ class FormController extends Controller
     {
         return $this->sendSuccess($formService->findShortCodePage($formId));
     }
+
+    public function embed(FormService $formService, $formId)
+    {
+        try {
+            return $this->sendSuccess($formService->embed($formId, $this->request->all()));
+        } catch (\Exception $e) {
+            return $this->sendError(['message' => $e->getMessage()], 422);
+        }
+    }
     
     public function formEditHistory(HistoryService $historyService, $formId)
     {

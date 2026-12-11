@@ -115,7 +115,8 @@ class Transactions
             $items[$result->Field] = $result->Type;
         }
 
-        $paymentTotalMigrated = strpos($items['payment_total'], 'bigint') !== false;
+        $paymentTotal = isset($items['payment_total']) ? $items['payment_total'] : '';
+        $paymentTotalMigrated = false !== strpos($paymentTotal, 'bigint');
         if (!$paymentTotalMigrated) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQLPlaceholders.UnquotedComplexPlaceholder -- Migration file, schema change is the purpose, %1s is for identifier
             $wpdb->query($wpdb->prepare('ALTER TABLE %1s MODIFY payment_total BIGINT UNSIGNED DEFAULT 1', $table));

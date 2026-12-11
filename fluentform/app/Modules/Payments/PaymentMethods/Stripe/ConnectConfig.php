@@ -3,6 +3,7 @@
 namespace FluentForm\App\Modules\Payments\PaymentMethods\Stripe;
 
 use FluentForm\App\Helpers\Helper;
+use FluentForm\App\Modules\Payments\AjaxEndpoints;
 use FluentForm\Framework\Helpers\ArrayHelper;
 use FluentForm\App\Modules\Payments\PaymentMethods\Stripe\API\Account;
 
@@ -26,13 +27,13 @@ class ConnectConfig
         $liveArgs = [
             'url_base' => $urlBase,
             'mode'     => 'live',
-            'hash'     => $hash
+            'hash'     => $hash,
         ];
 
         $testArgs = [
             'url_base' => $urlBase,
             'mode'     => 'test',
-            'hash'     => $hash
+            'hash'     => $hash,
         ];
 
         $settings = StripeSettings::getSettings();
@@ -45,7 +46,7 @@ class ConnectConfig
                 'should_apply_application_fee' => !Helper::hasPro(),
             ],
             'test_account'   => self::getAccountInfo($settings, 'test'),
-            'live_account'   => self::getAccountInfo($settings, 'live')
+            'live_account'   => self::getAccountInfo($settings, 'live'),
         ];
 
         if ($settings['test_secret_key']) {
@@ -67,7 +68,7 @@ class ConnectConfig
         // before exchanging the code. Otherwise a settings manager could be tricked (CSRF) into
         // loading a callback carrying the attacker's Stripe code, overwriting the site's live
         // Stripe credentials so all future payments settle into the attacker's account.
-        if (!current_user_can('fluentform_settings_manager')) {
+        if (!current_user_can('fluentform_settings_manager')) { // phpcs:ignore WordPress.WP.Capabilities.Unknown -- registered by Acl
             return;
         }
         // The nonce is carried in url_base (see getConnectConfig) and returns as ff_connect_nonce,
@@ -90,7 +91,7 @@ class ConnectConfig
             'blocking'    => true,
             'headers'     => array(),
             'body'        => $data,
-            'cookies'     => array()
+            'cookies'     => array(),
         ]);
 
         if (is_wp_error($response)) {
@@ -111,9 +112,13 @@ class ConnectConfig
         }
 
         $settings = StripeSettings::getSettings();
+        $setUpBefore = AjaxEndpoints::wasSetUpBefore('stripe', $settings);
         $settings['provider'] = 'connect';
 
-        $settings['is_active'] = 'yes';
+        // Only a first setup switches Stripe on; after that the list switch decides.
+        if (!$setUpBefore) {
+            $settings['is_active'] = 'yes';
+        }
 
         if (!empty($response['livemode'])) {
             $settings['payment_mode'] = 'live';
@@ -128,23 +133,19 @@ class ConnectConfig
         }
 
         StripeSettings::updateSettings($settings);
+        AjaxEndpoints::rememberSetUp('stripe');
 
         ?>
         <script type="text/javascript">
             window.location = "<?php echo esc_url(admin_url('admin.php?page=fluent_forms_settings#payments/payment_methods')); ?>"
         </script>
         <?php
-
     }
 
     private static function getAccountInfo($settings, $mode)
     {
-
-        if ($settings['is_active'] != 'yes') {
-            return false;
-        }
-
-        if ($settings['provider'] != 'connect') {
+        // Not gated on is_active: a switched-off Stripe keeps its connected account.
+        if ('connect' !== $settings['provider']) {
             return false;
         }
 
@@ -160,7 +161,7 @@ class ConnectConfig
 
         if (is_wp_error($account)) {
             return [
-                'error' => $account->get_error_message()
+                'error' => $account->get_error_message(),
             ];
         }
 
@@ -185,16 +186,15 @@ class ConnectConfig
 
         if (empty($display_name)) {
             return [
-                'error' => __('Unable to find connected display name', 'fluentform')
+                'error' => __('Unable to find connected display name', 'fluentform'),
             ];
         }
 
         return [
             'account_id'   => $accountId,
             'display_name' => $display_name,
-            'email'        => $email
+            'email'        => $email,
         ];
-
     }
 
     public static function disconnect($data, $sendResponse = false)
@@ -202,35 +202,27 @@ class ConnectConfig
         $mode = ArrayHelper::get($data, 'mode');
         $stripeSettings = StripeSettings::getSettings();
 
-        if($stripeSettings['is_active'] != 'yes') {
-            if($sendResponse) {
+        // Allowed while Stripe is off: switching it off keeps the account, so it must still be removable.
+        if (empty($stripeSettings[$mode . '_account_id'])) {
+            if ($sendResponse) {
                 wp_send_json_error([
-                    'message' => __('Stripe mode is not active', 'fluentform')
+                    'message' => __('Selected Account does not exist', 'fluentform'),
                 ], 423);
             }
             return false;
         }
 
-        if(empty($stripeSettings[$mode.'_account_id'])) {
-            if($sendResponse) {
-                wp_send_json_error([
-                    'message' => __('Selected Account does not exist', 'fluentform')
-                ], 423);
-            }
-            return false;
-        }
+        $stripeSettings[$mode . '_account_id'] = '';
+        $stripeSettings[$mode . '_publishable_key'] = '';
+        $stripeSettings[$mode . '_secret_key'] = '';
 
-        $stripeSettings[$mode.'_account_id'] = '';
-        $stripeSettings[$mode.'_publishable_key'] = '';
-        $stripeSettings[$mode.'_secret_key'] = '';
-
-        if($mode == 'live') {
+        if ('live' === $mode) {
             $alternateMode = 'test';
         } else {
             $alternateMode = 'live';
         }
 
-        if(empty($stripeSettings[$alternateMode.'_account_id'])) {
+        if (empty($stripeSettings[$alternateMode . '_account_id'])) {
             $stripeSettings['is_active'] = 'no';
             $stripeSettings['payment_mode'] = 'test';
         } else {
@@ -239,10 +231,10 @@ class ConnectConfig
 
         StripeSettings::updateSettings($stripeSettings);
 
-        if($sendResponse) {
+        if ($sendResponse) {
             wp_send_json_success([
                 'message' => __('Stripe settings has been disconnected', 'fluentform'),
-                'settings' => $stripeSettings
+                'settings' => StripeSettings::maskSecretKeys($stripeSettings),
             ], 200);
         }
 

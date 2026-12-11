@@ -548,6 +548,8 @@ class SubmissionHandlerService
             return false;
         }
 
+        EntryLimit::rejectIfExceeded($this->form, $insertId);
+
         $shouldSkip = false;
 
         foreach ($spamSources as $source) {
@@ -672,6 +674,8 @@ class SubmissionHandlerService
         }
 
         $insertId = Submission::insertGetId($insertData);
+
+        EntryLimit::rejectIfExceeded($this->form, $insertId);
 
         do_action('fluentform/notify_on_form_submit', $insertId, $this->formData, $this->form);
 

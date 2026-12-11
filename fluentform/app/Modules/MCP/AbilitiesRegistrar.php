@@ -77,12 +77,14 @@ class AbilitiesRegistrar
     {
         $out = [];
         $present = [];
+        $summaries = self::toolSummaries();
         foreach (self::getDefinitions() as $name => $def) {
             $present[$name] = true;
             $out[] = [
                 'name'        => $name,
                 'label'       => isset($def['label']) ? $def['label'] : $name,
                 'description' => isset($def['description']) ? $def['description'] : '',
+                'summary'     => self::summaryFor($name, $def, $summaries),
                 'group'       => isset($def['group']) ? $def['group'] : __('General', 'fluentform'),
                 'write'       => empty($def['annotations']['readonly']),
                 'pro'         => !empty($def['pro']),
@@ -101,6 +103,7 @@ class AbilitiesRegistrar
                 'name'        => $teaser['name'],
                 'label'       => $teaser['label'],
                 'description' => isset($teaser['description']) ? $teaser['description'] : '',
+                'summary'     => self::summaryFor($teaser['name'], $teaser, $summaries),
                 'group'       => $teaser['group'],
                 'write'       => false,
                 'pro'         => true,
@@ -109,6 +112,57 @@ class AbilitiesRegistrar
         }
 
         return $out;
+    }
+
+    /**
+     * Settings-screen text only; agents still get `description`. A definition's own `summary` wins.
+     *
+     * @param string                $name
+     * @param array                 $def
+     * @param array<string, string> $summaries from toolSummaries()
+     * @return string '' for a tool with no summary yet
+     */
+    protected static function summaryFor($name, array $def, array $summaries)
+    {
+        if (isset($def['summary']) && is_string($def['summary']) && '' !== trim($def['summary'])) {
+            return $def['summary'];
+        }
+
+        return isset($summaries[$name]) ? $summaries[$name] : '';
+    }
+
+    /**
+     * Free's one-line summaries, for its own tools and the Pro report tools.
+     *
+     * @return array<string, string> ability name => summary
+     */
+    protected static function toolSummaries()
+    {
+        return [
+            'fluentform/get-forms-context'          => __('Overview of all forms, fields and settings for agent grounding.', 'fluentform'),
+            'fluentform/list-forms'                 => __('Paginated list of forms with status and entry counts.', 'fluentform'),
+            'fluentform/get-form'                   => __('Full definition of a single form, including fields.', 'fluentform'),
+            'fluentform/create-form'                => __('Build a new form from a field schema.', 'fluentform'),
+            'fluentform/update-form-fields'         => __('Add, edit, reorder or remove fields on a form.', 'fluentform'),
+            'fluentform/list-submissions'           => __('Filtered, paginated list of a form\'s entries.', 'fluentform'),
+            'fluentform/get-submission'             => __('Full detail of one entry, with every field value.', 'fluentform'),
+            'fluentform/update-submission-status'   => __('Mark one entry read, unread, spam or trashed.', 'fluentform'),
+            'fluentform/add-submission-note'        => __('Add an internal staff note to an entry.', 'fluentform'),
+            'fluentform/delete-submission'          => __('Permanently delete one entry and its files.', 'fluentform'),
+            'fluentform/bulk-update-submissions'    => __('Apply one action to many entries at once.', 'fluentform'),
+            'fluentform/get-form-stats'             => __('Entry counts, views and conversion rate for a form.', 'fluentform'),
+            'fluentform/get-submissions-trend'      => __('Daily entry counts for a form over a date range.', 'fluentform'),
+            'fluentform/get-payment-summary'        => __('Payment totals by status, type and currency.', 'fluentform'),
+            'fluentform/get-submissions-report'     => __('Cross-form entry totals, top forms and busiest times.', 'fluentform'),
+            'fluentform/list-integrations'          => __('Integration feeds configured on a form.', 'fluentform'),
+            'fluentform/get-form-styling'           => __('A form\'s theme preset, styles and custom CSS.', 'fluentform'),
+            'fluentform/update-form-styling'        => __('Change a form\'s theme preset, styles or custom CSS.', 'fluentform'),
+            'fluentform/list-email-notifications'   => __('Email notifications set up on a form.', 'fluentform'),
+            'fluentform/upsert-email-notification'  => __('Create or update an email notification.', 'fluentform'),
+            'fluentform/get-revenue-analysis'       => __('Net revenue, paid minus refunded, over time.', 'fluentform'),
+            'fluentform/get-completion-rate'        => __('Completed versus abandoned attempts on a form.', 'fluentform'),
+            'fluentform/get-subscription-report'    => __('Recurring revenue, active subscriptions and growth.', 'fluentform'),
+        ];
     }
 
     /**

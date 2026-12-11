@@ -424,7 +424,7 @@ $fluentformElementCustomizationSettings = [
     'value' => [
         'template'  => 'inputValue',
         'label'     => __('Default Value', 'fluentform'),
-        'help_text' => __('If you would like to pre-populate the value of a field, enter it here.', 'fluentform') . ' <a target="_blank" rel="noopener" href="https://wpmanageninja.com/docs/fluent-form/miscellaneous/form-editor-smart-codes/">View All the smartcodes here</a>',
+        'help_text' => __('If you would like to pre-populate the value of a field, enter it here.', 'fluentform') . ' <a target="_blank" rel="noopener" href="https://fluentforms.com/docs/form-editor-smart-codes/">View All the smartcodes here</a>',
     ],
     'dynamic_default_value' => [
         'template'  => 'inputValue',
@@ -591,6 +591,7 @@ $fluentformElementCustomizationSettings = [
         'formula_label' => 'Calculation Expression',
         'formula_tips'  => 'You can use + - * / for calculating the the value. Use context icon to insert the input values',
         'status_tips'   => 'Enable this and provide formula expression if you want this field as calculated based on other numeric field value',
+        'payment_amount_notice' => __('This amount is calculated in the visitor\'s browser and can be changed before submitting. Check the amount paid before you deliver anything, or use a fixed price.', 'fluentform'),
     ],
     'min' => [
         'template'  => 'inputNumber',

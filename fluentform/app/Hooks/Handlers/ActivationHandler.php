@@ -197,7 +197,7 @@ class ActivationHandler
         add_filter('cron_schedules', function ($schedules) {
             $schedules['ff_every_five_minutes'] = [
                 'interval' => 300,
-                'display'  => 'Every 5 Minutes (FluentForm)',
+                'display'  => 'Every 5 Minutes (Fluent Forms)',
             ];
 
             return $schedules;

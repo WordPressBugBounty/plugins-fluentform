@@ -10,25 +10,31 @@ class GlobalIntegrationPolicy extends Policy
 {
     public function verifyRequest(Request $request)
     {
-        return $this->canManageGlobalIntegrations();
+        return static::canManageGlobalIntegrations();
     }
 
     public function index()
     {
-        return $this->canManageGlobalIntegrations();
+        return static::canManageGlobalIntegrations();
     }
 
     public function updateIntegration()
     {
-        return $this->canManageGlobalIntegrations();
+        return static::canManageGlobalIntegrations();
     }
 
     public function updateModuleStatus()
     {
-        return $this->canManageGlobalIntegrations();
+        return static::canManageGlobalIntegrations();
     }
 
-    private function canManageGlobalIntegrations()
+    /**
+     * Whether the current user may change site-wide integrations and module switches.
+     * Public so admin payloads can offer the same actions the routes allow.
+     *
+     * @return bool
+     */
+    public static function canManageGlobalIntegrations()
     {
         if (
             current_user_can('manage_options') ||

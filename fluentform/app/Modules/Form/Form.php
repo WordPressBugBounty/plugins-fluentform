@@ -464,6 +464,7 @@ class Form
             'layout'   => 'sanitize_key',
             'media'    => 'sanitize_url',
             'alt_text' => 'sanitize_text_field',
+            'raw_html' => 'fluentform_sanitize_html',
         ];
         $stylePrefKeys = array_keys($stylePrefMap);
 

@@ -19,10 +19,11 @@ class CaptchaKeyNotice
 
     protected static function shouldRegister()
     {
-        if (!Helper::isFluentAdminPage() || wp_doing_ajax()) {
-            return false;
-        }
+        return Helper::isFluentAdminPage() && !wp_doing_ajax() && static::isEligible();
+    }
 
+    public static function isEligible()
+    {
         if (!Helper::isAutoloadCaptchaEnabled()) {
             return false;
         }
@@ -33,9 +34,14 @@ class CaptchaKeyNotice
             return true;
         }
 
+        return !static::hasVerifiedKeys($type) || Helper::isCaptchaTypeSwitchedOff($type);
+    }
+
+    protected static function hasVerifiedKeys($type)
+    {
         $statusOption = ArrayHelper::get(static::statusOptionMap(), $type);
 
-        return !$statusOption || !get_option($statusOption, false);
+        return $statusOption && get_option($statusOption, false);
     }
 
     public static function show()
@@ -74,12 +80,21 @@ class CaptchaKeyNotice
         return admin_url('admin.php?page=fluent_forms_settings') . $anchor;
     }
 
-    private static function getMessage()
+    public static function getMessage()
     {
         $message = __(
             'Fluent Forms global captcha is enabled, but the selected captcha type has no valid keys. Until you add valid keys, your forms are not protected by captcha.',
             'fluentform'
         );
+
+        $type = static::selectedType();
+
+        if (static::hasVerifiedKeys($type) && Helper::isCaptchaTypeSwitchedOff($type)) {
+            $message = __(
+                'Fluent Forms global captcha is enabled, but the selected captcha type is turned off. Until you turn it on, your forms are not protected by captcha.',
+                'fluentform'
+            );
+        }
 
         return [
             'name'    => 'autoload_captcha_keys_missing',
@@ -87,6 +102,7 @@ class CaptchaKeyNotice
             'message' => $message,
             'links'   => [
                 [
+                    'type'     => 'link',
                     'href'     => static::settingsUrl(),
                     'btn_text' => __('Configure Captcha', 'fluentform'),
                     'btn_atts' => 'class="mr-1 el-button--success el-button--mini"',

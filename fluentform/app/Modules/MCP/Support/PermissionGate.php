@@ -75,21 +75,21 @@ class PermissionGate
         if (!self::isEnabled()) {
             return new \WP_Error(
                 'fluentform_mcp_disabled',
-                __('The FluentForm MCP server is disabled. Enable it in FluentForm → Settings → MCP.', 'fluentform')
+                __('The Fluent Forms MCP server is disabled. Enable it in Fluent Forms → Settings → MCP.', 'fluentform')
             );
         }
 
         if (!is_user_logged_in()) {
             return new \WP_Error(
                 'fluentform_mcp_unauthorized',
-                __('Authentication required to access the FluentForm MCP server.', 'fluentform')
+                __('Authentication required to access the Fluent Forms MCP server.', 'fluentform')
             );
         }
 
         if (!Acl::hasAnyFormPermission()) {
             return new \WP_Error(
                 'fluentform_mcp_forbidden',
-                __('Your account does not have FluentForm access.', 'fluentform')
+                __('Your account does not have Fluent Forms access.', 'fluentform')
             );
         }
 

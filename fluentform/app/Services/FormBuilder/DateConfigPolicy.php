@@ -36,13 +36,28 @@ class DateConfigPolicy
                 return $field;
             }
             $config = (string) ArrayHelper::get($field, 'settings.date_config');
-            if ('' !== trim($config) && !self::isPlainJsonObject($config)) {
+            if ('' !== trim($config) && (!self::isPlainJsonObject($config) || self::hasMarkupValue($config))) {
                 $dropped++;
                 $field['settings']['date_config'] = '';
             }
 
             return $field;
         });
+    }
+
+    // flatpickr writes prevArrow/nextArrow with innerHTML, and a \u003c escape hides '<' from kses
+    // until json_decode, so markup is checked on the decoded values.
+    private static function hasMarkupValue($config)
+    {
+        $hasMarkup = false;
+        $decoded = json_decode($config, true);
+        array_walk_recursive($decoded, function ($value) use (&$hasMarkup) {
+            if (is_string($value) && false !== strpos($value, '<')) {
+                $hasMarkup = true;
+            }
+        });
+
+        return $hasMarkup;
     }
 
     // Strict JSON cannot carry functions, so it is safe to emit into the picker's script sink verbatim.

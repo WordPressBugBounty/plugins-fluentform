@@ -271,7 +271,7 @@ class MultiPaymentComponent extends BaseFieldManager
                          ] as $key => $value) {
                     $optionAtts .= $key . '="' . $value . '" ';
                 }
-                $elMarkup .= '<option '.$optionAtts.'>'.$placeholder.'</option>';
+                $elMarkup .= '<option '.$optionAtts.'>'.fluentform_sanitize_html($placeholder).'</option>';
             }
 
         } else if ($hasImageOption) {

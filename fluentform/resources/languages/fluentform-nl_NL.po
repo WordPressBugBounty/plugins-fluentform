@@ -6446,7 +6446,7 @@ msgstr ""
 
 #: app/Modules/Registerer/TranslationString.php:984
 msgid ""
-"If you enable this setting than this conversational form per step data will "
+"If you enable this setting then this conversational form per step data will "
 "be saved"
 msgstr ""
 

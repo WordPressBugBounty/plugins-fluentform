@@ -62,7 +62,11 @@ class AddOnModule
     /**
      * Show the add-ons list.
      */
-    public function showFluentAddOns()
+    /**
+     * The global add-on modules list (Slack + Pro-provided integrations + free promos),
+     * exactly as the legacy Modules tab prepares it. Shared so the modern UI shows identical data.
+     */
+    public function getGlobalAddOns()
     {
         wp_enqueue_script('fluentform-modules');
 
@@ -78,7 +82,9 @@ class AddOnModule
     }
 
     /**
-     * The registry the Add-on Modules screen renders from, so the status writer can validate against the same source.
+     * The registry the Add-on Modules screen renders from, so the status writer can validate
+     * against the same source. The modern Integrations page reads it too, so both UIs show
+     * identical data.
      */
     public function getRegisteredAddOns()
     {
@@ -469,6 +475,7 @@ class AddOnModule
         $suggestedPlugins = $this->getSuggestedPlugins();
 
         wp_localize_script('fluentform-modules', 'fluent_suggested_plugins', [
+            'i18n' => TranslationString::getAddOnModuleI18n(),
             'plugins' => $suggestedPlugins,
             'nonce' => wp_create_nonce('fluent_forms_suggested_plugins'),
             'assets_url' => fluentFormMix('img/suggested-plugins/'),
@@ -519,7 +526,7 @@ class AddOnModule
             ],
             'cloud-storage-manager'                => [
                 'title'       => __('Cloud Storage Manager for Fluent Forms', 'fluentform'),
-                'description' => __('Cloud Storage Manager bridges the gap between your fluent forms and popular cloud storage platforms.',
+                'description' => __('Cloud Storage Manager bridges the gap between your Fluent Forms forms and popular cloud storage platforms.',
                     'fluentform'),
                 'logo'        => 'cloud-storage-manager.png',
                 'slug'        => 'cloud-storage-manager/cloud-storage-manager.php',
@@ -582,6 +589,18 @@ class AddOnModule
                 'badge_type'  => 'official',
                 'wporg_url'   => 'https://wordpress.org/plugins/fluent-crm/',
                 'setup_url'   => admin_url('admin.php?page=fluentcrm-admin'),
+                'setup_label' => __('Dashboard', 'fluentform'),
+            ],
+            'ninja-tables'                         => [
+                'title'       => __('Ninja Tables', 'fluentform'),
+                'description' => __('The Fastest and Easiest WordPress Table Plugin — also renders Fluent Forms entries on the front end',
+                    'fluentform'),
+                'logo'        => 'ninja-tables.png',
+                'slug'        => 'ninja-tables/ninja-tables.php',
+                'basename'    => 'ninja-tables',
+                'badge_type'  => 'official',
+                'wporg_url'   => 'https://wordpress.org/plugins/ninja-tables/',
+                'setup_url'   => admin_url('admin.php?page=ninja_tables'),
                 'setup_label' => __('Dashboard', 'fluentform'),
             ],
         ];

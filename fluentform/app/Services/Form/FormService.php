@@ -309,27 +309,36 @@ class FormService
     
     public function getDisabledComponents()
     {
-        $isReCaptchaDisabled = !get_option('_fluentform_reCaptcha_keys_status', false);
-        $isHCaptchaDisabled = !get_option('_fluentform_hCaptcha_keys_status', false);
-        $isTurnstileDisabled = !get_option('_fluentform_turnstile_keys_status', false);
-        
+        $hasReCaptchaKeys = get_option('_fluentform_reCaptcha_keys_status', false);
+        $hasHCaptchaKeys = get_option('_fluentform_hCaptcha_keys_status', false);
+        $hasTurnstileKeys = get_option('_fluentform_turnstile_keys_status', false);
+        $isReCaptchaDisabled = !$hasReCaptchaKeys || Helper::isCaptchaSwitchedOff('reCaptcha');
+        $isHCaptchaDisabled = !$hasHCaptchaKeys || Helper::isCaptchaSwitchedOff('hCaptcha');
+        $isTurnstileDisabled = !$hasTurnstileKeys || Helper::isCaptchaSwitchedOff('turnstile');
+
         $disabled = [
             'recaptcha'   => [
                 'disabled'    => $isReCaptchaDisabled,
                 'title'       => __('reCaptcha', 'fluentform'),
-                'description' => __('Please enter a valid API key on Global Settings->Security->reCaptcha', 'fluentform'),
+                'description' => $hasReCaptchaKeys
+                    ? __('reCaptcha is turned off on Global Settings->Security->CAPTCHA services', 'fluentform')
+                    : __('Please enter a valid API key on Global Settings->Security->reCaptcha', 'fluentform'),
                 'hidePro'     => true,
             ],
             'hcaptcha'    => [
                 'disabled'    => $isHCaptchaDisabled,
                 'title'       => __('hCaptcha', 'fluentform'),
-                'description' => __('Please enter a valid API key on Global Settings->Security->hCaptcha', 'fluentform'),
+                'description' => $hasHCaptchaKeys
+                    ? __('hCaptcha is turned off on Global Settings->Security->CAPTCHA services', 'fluentform')
+                    : __('Please enter a valid API key on Global Settings->Security->hCaptcha', 'fluentform'),
                 'hidePro'     => true,
             ],
             'turnstile'   => [
                 'disabled'    => $isTurnstileDisabled,
                 'title'       => __('Turnstile', 'fluentform'),
-                'description' => __('Please enter a valid API key on Global Settings->Security->Turnstile', 'fluentform'),
+                'description' => $hasTurnstileKeys
+                    ? __('Turnstile is turned off on Global Settings->Security->CAPTCHA services', 'fluentform')
+                    : __('Please enter a valid API key on Global Settings->Security->Turnstile', 'fluentform'),
                 'hidePro'     => true,
             ],
         ];
@@ -710,7 +719,82 @@ class FormService
             'status'    => !empty($formLocations),
         ];
     }
-    
+
+    /**
+     * Place a form onto a new draft page or an existing page.
+     *
+     * @return array{edit_url:string} Block-editor URL of the target page.
+     * @throws \Exception When the mode is invalid, the title is empty, or the target page is missing/not editable.
+     */
+    public function embed($formId, $data)
+    {
+        $form = $this->model->findOrFail($formId);
+        $mode = Arr::get($data, 'mode');
+
+        // New → draft page carrying only this form, or empty when the caller pastes the shortcode itself.
+        if ('new' === $mode) {
+            if (!current_user_can('edit_pages')) {
+                throw new \Exception(esc_html__('You are not allowed to create pages.', 'fluentform'));
+            }
+            $title = sanitize_text_field(Arr::get($data, 'title', ''));
+            if (!$title) {
+                throw new \Exception(esc_html__('Please name the new page.', 'fluentform'));
+            }
+            $content = 'no' === Arr::get($data, 'insert_form') ? '' : $this->formEmbedPayload($form->id, 'page');
+            $postId = wp_insert_post([
+                'post_type'    => 'page',
+                'post_status'  => 'draft',
+                'post_title'   => $title,
+                'post_content' => $content,
+            ], true);
+        // Existing → append the form to the chosen page, preserving its content.
+        } elseif ('existing' === $mode) {
+            $postId = intval(Arr::get($data, 'post_id'));
+            $post = $postId ? get_post($postId) : null;
+            if (!$post) {
+                throw new \Exception(esc_html__('The selected page could not be found.', 'fluentform'));
+            }
+            if (!current_user_can('edit_post', $postId)) {
+                throw new \Exception(esc_html__('You are not allowed to edit this page.', 'fluentform'));
+            }
+            $payload = $this->formEmbedPayload($form->id, null, $post);
+            $postId = wp_update_post([
+                'ID'           => $postId,
+                'post_content' => trim($post->post_content . "\n\n" . $payload),
+            ], true);
+        } else {
+            throw new \Exception(esc_html__('Invalid embed option.', 'fluentform'));
+        }
+
+        if (is_wp_error($postId)) {
+            throw new \Exception(esc_html($postId->get_error_message()));
+        }
+
+        return [
+            'edit_url' => admin_url('post.php?post=' . $postId . '&action=edit'),
+        ];
+    }
+
+    /**
+     * The markup to insert for a form: the Gutenberg block on block-editor targets, else the shortcode.
+     */
+    protected function formEmbedPayload($formId, $postType = null, $post = null)
+    {
+        if (!function_exists('use_block_editor_for_post')) {
+            require_once ABSPATH . 'wp-admin/includes/post.php';
+        }
+
+        $useBlocks = $post
+            ? use_block_editor_for_post($post)
+            : use_block_editor_for_post_type($postType ?: 'page');
+
+        if ($useBlocks) {
+            return '<!-- wp:fluentfom/guten-block {"formId":"' . $formId . '"} /-->';
+        }
+
+        return '[fluentform id="' . $formId . '"]';
+    }
+
     protected static function flattenBlocks($blocks)
     {
         $flat = [];

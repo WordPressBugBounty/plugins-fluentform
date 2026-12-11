@@ -1,6 +1,7 @@
 <?php
 namespace FluentForm\App\Http\Controllers;
 
+use FluentForm\App\Services\ModernAdmin\OwnedNotices;
 use FluentForm\Framework\Helpers\ArrayHelper;
 
 class AdminNoticeController extends Controller
@@ -26,7 +27,13 @@ class AdminNoticeController extends Controller
     {
         $noticeName = sanitize_text_field($this->request->get('notice_name'));
         $actionType = sanitize_text_field($this->request->get('action_type', 'permanent'));
-        
+
+        $isOwned = OwnedNotices::isOwned($noticeName);
+
+        if ($isOwned && !in_array($actionType, OwnedNotices::allowedActions($noticeName), true)) {
+            return $this->sendError(['message' => __('This notice does not offer that action.', 'fluentform')], 422);
+        }
+
         if ($noticeName == 'track_data_notice') {
             $notificationPref = $this->getNoticePref();
             $notificationPref[$noticeName] = [
@@ -48,13 +55,18 @@ class AdminNoticeController extends Controller
         die();
     }
     
+    public function ownedNotices()
+    {
+        return $this->sendSuccess(OwnedNotices::payload());
+    }
+
     public function renderNotice($notice, $notice_key = false)
     {
         if (!$this->hasPermission()) {
             return;
         }
         if ($notice_key) {
-            if (!$this->shouldShowNotice($notice_key)) {
+            if (!$this->shouldShowNotice($notice_key) || OwnedNotices::drawnByApp($notice_key)) {
                 return;
             }
         }

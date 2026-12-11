@@ -48,9 +48,28 @@ class SubmissionPolicy extends Policy
         return $this->handleBulkActions($request);
     }
 
-    public function print(Request $request)
+    /**
+     * Editing a note is a write to the entry, so it needs the same capability
+     * as adding one (store) rather than the read-level default.
+     *
+     * The capability is only half the guard: it is resolved from the route's
+     * entry_id, so the controller MUST scope the mutation to that same entry —
+     * otherwise this passes while the write lands on another form's note.
+     */
+    public function update(Request $request)
     {
         return $this->handleBulkActions($request);
+    }
+
+    /**
+     * Read-only, and holds only what an entries viewer can already read: the entries and their notes.
+     *
+     * @param \FluentForm\Framework\Request\Request $request
+     * @return bool
+     */
+    public function print(Request $request)
+    {
+        return $this->verifyRequest($request);
     }
 
     public function updateSubmissionUser(Request $request)
@@ -69,7 +88,7 @@ class SubmissionPolicy extends Policy
     /**
      * Resolve the form_id for authorization.
      *
-     * entry_id is read from the URL route parameter first so that a JSON body
+     * The entry_id is read from the URL route parameter first so that a JSON body
      * {"entry_id": X} cannot shadow the URL placeholder and cause the policy to
      * authorize against a different record than the controller acts on (IDOR).
      */

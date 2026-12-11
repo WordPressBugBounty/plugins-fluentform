@@ -3,7 +3,7 @@
 defined('ABSPATH') or die;
 
 ?>
-<div>
+<div class="ff_form_editor_view">
 	<?php
         do_action_deprecated(
             'fluentform_before_editor_start',

@@ -54,6 +54,18 @@ class GutenbergBlock
         $customCss = json_decode($customCss, true);
         $customCss = is_string($customCss) ? $customCss : '';
         
+        // Shortcodes expand after blocks render, inside this <style>; a '[tag' can close in later content.
+        // Reject, since stripping can rebuild one ([[x]], [x[y]z]).
+        $shortcodeTags = array_keys($GLOBALS['shortcode_tags']);
+        if ($shortcodeTags) {
+            $quotedTags = array_map(function ($tag) {
+                return preg_quote($tag, '@');
+            }, $shortcodeTags);
+            if (preg_match('@\[(' . implode('|', $quotedTags) . ')(?![\w-])@', $customCss)) {
+                $customCss = '';
+            }
+        }
+
         if ($customCss && $customCss = fluentformSanitizeCSS($customCss)) {
             $styleId = 'fluentform-block-custom-styles-' . $formId;
             $inlineStyle = '<style id="' . esc_attr($styleId) . '">' . $customCss . '</style>';

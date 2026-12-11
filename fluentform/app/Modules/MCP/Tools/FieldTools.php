@@ -81,7 +81,7 @@ class FieldTools
             return MCPHelper::error(ErrorCodes::INVALID_PARAM, $e->getMessage(), ['fields' => ['fields']]);
         }
         if (empty($newFields)) {
-            return MCPHelper::error(ErrorCodes::INVALID_PARAM, __('None of the supplied fields resolved to a valid FluentForm element.', 'fluentform'), ['fields' => ['fields']]);
+            return MCPHelper::error(ErrorCodes::INVALID_PARAM, __('None of the supplied fields resolved to a valid Fluent Forms element.', 'fluentform'), ['fields' => ['fields']]);
         }
 
         $oldNames = self::fieldNames(Arr::get($existing, 'fields', []));

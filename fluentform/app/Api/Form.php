@@ -5,6 +5,7 @@ namespace FluentForm\App\Api;
 use FluentForm\App\Helpers\Helper;
 use FluentForm\App\Models\FormMeta;
 use FluentForm\App\Models\Submission;
+use FluentForm\App\Services\Form\FormSorting;
 use FluentForm\App\Services\Manager\FormManagerService;
 use FluentForm\Framework\Helpers\ArrayHelper;
 
@@ -33,17 +34,20 @@ class Form
         $is_filter_by_conv_or_step_form = $filter_by && ('conv_form' == $filter_by || 'step_form' == $filter_by);
 
         $shortColumn = sanitize_sql_orderby(ArrayHelper::get($atts, 'sort_column', 'id'));
-        $shortColumn = $shortColumn !== false && $shortColumn !== '' ? $shortColumn : 'id';
+        $shortColumn = false !== $shortColumn && '' !== $shortColumn ? $shortColumn : 'id';
         $sortBy = Helper::sanitizeOrderValue(ArrayHelper::get($atts, 'sort_by', 'DESC'));
 
-        $query = \FluentForm\App\Models\Form::orderBy($shortColumn, $sortBy)->getQuery();
+        $query = \FluentForm\App\Models\Form::query()->getQuery();
+
+        // Allowlisted: sanitize_sql_orderby() above passes any well-formed identifier through to MySQL.
+        FormSorting::apply($query, $shortColumn, $sortBy);
 
         if ($status && 'all' != $status) {
             $query->where('status', $status);
         }
 
         if (false !== ($allowIds = FormManagerService::getUserAllowedFormsScope())) {
-            $query->whereIn('id', $allowIds ?: [0]);
+            $query->whereIn('id', $allowIds ? $allowIds : [0]);
         }
 
         if ($filter_by && !$is_filter_by_conv_or_step_form) {
@@ -95,12 +99,12 @@ class Form
 
         // Get all submission counts in one query using Submission model
         $submissionCounts = Submission::select([
-                'form_id',
-                wpFluent()->raw('COUNT(*) as total_submissions'),
-                wpFluent()->raw("SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END) as unread_count")
-            ])
+            'form_id',
+            wpFluent()->raw("SUM(CASE WHEN status != 'trashed' THEN 1 ELSE 0 END) as total_submissions"),
+            wpFluent()->raw('COUNT(*) as all_submissions'),
+            wpFluent()->raw("SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END) as unread_count"),
+        ])
             ->whereIn('form_id', $formIds)
-            ->where('status', '!=', 'trashed')
             ->groupBy('form_id')
             ->get();
 
@@ -138,6 +142,9 @@ class Form
             $form->preview_url = Helper::getPreviewUrl($form->id, 'classic');
             $form->edit_url = Helper::getFormAdminPermalink('editor', $form);
             $form->settings_url = Helper::getFormSettingsUrl($form);
+            $form->appearance_url = Helper::getFormAppearanceUrl($form);
+            $form->integrations_url = Helper::getFormIntegrationsUrl($form);
+            $form->settings_label = Helper::getFormSettingsLabel();
             $form->entries_url = Helper::getFormAdminPermalink('entries', $form);
             $form->analytics_url = Helper::getFormAdminPermalink('analytics', $form);
 
@@ -145,6 +152,13 @@ class Form
             $form->total_views = $viewsMap[$form->id] ?? 0;
             $counts = $countsMap[$form->id] ?? null;
             $form->total_Submissions = $counts ? intval($counts->total_submissions) : 0;
+            // Deletion also removes trashed entries; the displayed count intentionally excludes them.
+            $form->deletion_entry_count = $counts ? intval($counts->all_submissions) : 0;
+            $fieldSchema = json_decode((string) $form->form_fields, true);
+            // Unknown/invalid schemas must not bypass confirmation.
+            $form->has_fields = !isset($fieldSchema['fields'])
+                || !is_array($fieldSchema['fields'])
+                || count($fieldSchema['fields']) > 0;
             $form->unread_count = $counts ? intval($counts->unread_count) : 0;
 
             // Calculate conversion rate (same logic as FormProperties::conversionRate())

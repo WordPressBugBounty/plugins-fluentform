@@ -2,6 +2,8 @@
 
 namespace FluentForm\App\Services\FormBuilder\Components;
 
+use FluentForm\App\Helpers\Helper;
+
 class Hcaptcha extends BaseComponent
 {
     /**
@@ -34,7 +36,7 @@ class Hcaptcha extends BaseComponent
             $siteKey = '';
         }
 
-        if (! $siteKey) {
+        if (! $siteKey || Helper::isCaptchaSwitchedOff('hCaptcha')) {
             return false;
         }
 

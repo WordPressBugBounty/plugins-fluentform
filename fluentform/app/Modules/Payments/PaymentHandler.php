@@ -57,6 +57,8 @@ class PaymentHandler
 
         add_filter('fluentform/global_settings_component_settings_data', [$this, 'getGlobalSettingsPaymentVars']);
 
+        add_action('admin_enqueue_scripts', [$this, 'enqueuePaymentSettingsStyle']);
+
         add_action('wp_ajax_fluentform_handle_payment_ajax_endpoint', [$this, 'handleAjaxEndpoints']);
 
         add_filter('fluentform/should_process_submission_actions', [$this, 'skipActionsForReversedPayment'], 10, 3);
@@ -415,13 +417,28 @@ class PaymentHandler
             ], site_url('index.php'))
         ];
 
-        // Enqueue payment global settings css
-        wp_enqueue_style('ff-payment-settings', fluentFormMix('css/payment_settings.css'), [], FLUENTFORM_VERSION);
-
         $globalSettingVars['payment_vars'] = apply_filters('fluentform/global_settings_component_payment_vars', $paymentVars);
         return $globalSettingVars;
     }
-    
+
+    /**
+     * Enqueue the payment settings stylesheet on the Global Settings screen.
+     *
+     * Was a side effect of getGlobalSettingsPaymentVars(), which is a data filter and must not
+     * enqueue; it runs on every Global Settings load (modern and legacy) so the screen gate keeps
+     * the stylesheet loading exactly where it did.
+     *
+     * @return void
+     */
+    public function enqueuePaymentSettingsStyle()
+    {
+        if ('fluent_forms_settings' !== sanitize_text_field(wpFluentForm()->request->get('page'))) {
+            return;
+        }
+
+        wp_enqueue_style('ff-payment-settings', fluentFormMix('css/payment_settings.css'), [], FLUENTFORM_VERSION);
+    }
+
     public function handleAjaxEndpoints()
     {
         // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Nonce verified by Acl::verify()

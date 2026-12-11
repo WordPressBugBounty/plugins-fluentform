@@ -2,9 +2,9 @@
 Contributors: techjewel,adreastrian,heera,wpmanageninja
 Tags: contact form, wp forms, forms, form builder, custom form
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 6.2.18
+Stable tag: 7.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -310,7 +310,6 @@ Fluent Forms has detailed step-by-step documentation. Some essential documentati
         <li><a href="https://fluentforms.com/docs/getting-started-with-fluent-forms/" target="_blank">Getting started with Fluent Forms</a></li>
         <li><a href="https://fluentforms.com/docs/setup-form-submission-confirmation-message-in-fluent-forms/" target="_blank">Set up Form Submission Confirmation Message</a></li>
         <li><a href="https://fluentforms.com/docs/how-to-setup-admin-user-email-notifications/" target="_blank">Setting up Email Notifications in Fluent Forms Plugin</a></li>
-        <li><a href="https://fluentforms.com/docs/how-to-setup-admin-user-email-notifications/" target="_blank">Send Email Notifications on Form Submission</a></li>
         <li><a href="https://fluentforms.com/docs/managing-entries-in-fluent-forms/" target="_blank">Managing the Submitted Entries in Fluent Forms</a></li>
         <li><a href="https://fluentforms.com/docs/general-docs/field-types/" target="_blank">Available Field Types in WordPress Forms</a></li>
         <li><a href="https://fluentforms.com/docs/set-up-forms-with-conditional-logic-in-fluent-forms/" target="_blank">Set up Forms with Conditional Logic</a></li>
@@ -319,51 +318,22 @@ Fluent Forms has detailed step-by-step documentation. Some essential documentati
         <li><a href="https://fluentforms.com/docs/general-docs/integrations/" target="_blank">All Available CRM and Marketing Tools Integration Modules</a></li>
 </ul>
 
-== What Our Users Say About Fluent Forms ==
-
->__Fantastic Form Plugin!__
->I’ve tried a number of premium (and free) WP form plugins including Forminator Pro (by WPMU Dev) and Piotnet Forms. But I’ve come back to Fluent Forms as my favourite. It’s lightweight and easy to use!
-– By @jeremywardkcc
-
->__Best form plugin ever with first class support__
->This is the lightest form plugin I’ve ever used (except basic CF7 which is not enough for me). Great performances, great UI, great features, and above all, amazing dev/support team!!!
- Plugin is improving almost every week and they listen to you 🙂
-– By @yankiara
-
->__Agency Owner / Web Designer__
->Fluent forms is a great contact form plugin that allows customization and advanced features and addons such as taking payments. As a web designer / agency owner wpmanageninja is my go to for a lot of my software. Sure the software is great, but it is their support that keeps me coming back. I can count on them to assist me when my back is against the wall.
-– By @nickyeager123456
-
->__Powerful Form Plugin__
->Fluent Forms is very intuitive and easy to use form plugin. I am not an expert in website creation, and learned how to use it very easily. The documentation available in their official website is very usefull, it helps me a lot when in doubt on how to do something. The Pro is even better, and includes some functionalities that are worth it (if you need them, of course). Good deal with lifetime licence. Thank you.
-– By @francksdl
-
->__Excellent Support__
->Excellent customer service. I have fluent forms and fluent CRM, both pro versions, and not only do they work great but the support you get is excellent. Can totally recommend
-– By @facua1
-
->__Free Version Has Options Found only in Premium Plugins__
->This is a fantastic email form. It’s fast (very light weight), easy to use, and the support is great. To boot, the free version also has options usually found only in premium email forms. Don’t waste your time looking for another form. I spent countless hours looking for the “right” form, and this one is it, hands down.
-– By @nevrsmer
-
 == Follow Fluent Forms Social Media ==
 [X/Twitter](https://x.com/Fluent_Forms) | [Facebook](https://www.facebook.com/wpfluentforms) | [Youtube](https://www.youtube.com/@fluentforms) | [Instagram](https://www.instagram.com/fluentforms/) | [LinkedIn](https://www.linkedin.com/showcase/fluent-forms/) | [Official Fluent Forms Community](https://community.wpmanageninja.com/portal/space/fluent-forms/home)
 
 == Other Plugins By WPManageNinja Team ==
 <ul>
-        <li><a href="https://wordpress.org/plugins/fluentforms-pdf/" target="_blank">Fluent Forms PDF Generator Add-on</a></li>
-        <li><a href="https://wordpress.org/plugins/fluent-crm/" target="_blank">Email Marketing, Newsletter, Email Automation and CRM Plugin for WordPress by FluentCRM</a></li>
-        <li><a href="https://wordpress.org/plugins/ninja-tables/" target="_blank">Ninja Tables – Best WP DataTables Plugin for WordPress</a></li>
-        <li><a href="https://wordpress.org/plugins/fluent-support/" target="_blank">Fluent Support – WordPress Helpdesk and Customer Support Ticket Plugin</a></li>
-        <li><a href="https://wordpress.org/plugins/fluent-smtp/" target="_blank">FluentSMTP – The Most Advanced SMTP, SES Plugin for WordPress</a></li>
-        <li><a href="https://wordpress.org/plugins/wp-payment-form/" target="_blank">Simple Payment Donations & Subscriptions Plugin by Paymattic – Best Payments Plugin for WP</a></li>
-        <li><a href="https://wordpress.org/plugins/wp-social-reviews/" target="_blank">WP Social Ninja – Best Social Feed, Reviews Plugin for WordPress (Google Reviews, Photo Feeds, Chat & More)</a></li>
-        <li><a href="https://wordpress.org/plugins/fluent-booking" target="_blank">FluentBooking – The Ultimate WordPress Scheduling Plugin</a></li>
-              <li><a href="https://wordpress.org/plugins/fluent-boards/" target="_blank">FluentBoards – Project Management, Task Management, Goal Tracking, Kanban Board, and, Team Collaboration</a></li>
-        <li><a href="https://wordpress.org/plugins/fluent-community/" target="_blank">FluentCommunity – Full-fledge Social Network, Community & LMS</a></li>
-<li><a href="https://wordpress.org/plugins/fluent-cart/" target="_blank">FluentCart: A New Era of eCommerce with WordPress – Faster, Lighter, and Simpler</a></li>
-
-</a></li>
+        <li><a href="https://wordpress.org/plugins/fluentforms-pdf/" target="_blank">Fluent Forms PDF Generator</a></li>
+        <li><a href="https://wordpress.org/plugins/fluent-crm/" target="_blank">FluentCRM</a></li>
+        <li><a href="https://wordpress.org/plugins/ninja-tables/" target="_blank">Ninja Tables</a></li>
+        <li><a href="https://wordpress.org/plugins/fluent-support/" target="_blank">Fluent Support</a></li>
+        <li><a href="https://wordpress.org/plugins/fluent-smtp/" target="_blank">FluentSMTP</a></li>
+        <li><a href="https://wordpress.org/plugins/wp-payment-form/" target="_blank">Paymattic</a></li>
+        <li><a href="https://wordpress.org/plugins/wp-social-reviews/" target="_blank">WP Social Ninja</a></li>
+        <li><a href="https://wordpress.org/plugins/fluent-booking" target="_blank">FluentBooking</a></li>
+        <li><a href="https://wordpress.org/plugins/fluent-boards/" target="_blank">FluentBoards</a></li>
+        <li><a href="https://wordpress.org/plugins/fluent-community/" target="_blank">FluentCommunity</a></li>
+        <li><a href="https://wordpress.org/plugins/fluent-cart/" target="_blank">FluentCart</a></li>
 </ul>
 
 == Installation ==
@@ -440,6 +410,17 @@ You can get support from our official support thread at <a href="https://wpmanag
 
 == Changelog ==
 
+= 7.0.0 (Date: December 11, 2026) =
+- Adds a completely redesigned admin as faster , with dark mode and in-place embed and integration setup
+- Adds a form outline, quick-add fields and bulk field deletion
+- Adds CAPTCHA toggles and developer hooks
+- Improves translations and consistent Fluent Forms wording
+- Strengthens Stripe checkout validation and protects payment secrets
+- Improves security across form settings, submissions, coupons, uploads and imports
+- Fixes field ordering, inactive form status and concurrent entry limits
+- Fixes payment export decimals and doubled textarea breaks in entries and emails
+- Fixes integration-feed saving and styling with older Pro versions
+
 = 6.2.18 (Date: December 02, 2026) =
 - Adds a `fluentform_form_submitted` DOM event for conversion tracking
 - Fixes a subscription plan with both a trial and a signup fee charging the fee; the trial now wins, as in the editor
@@ -497,6 +478,17 @@ You can get support from our official support thread at <a href="https://wpmanag
 - Rejects invalid payment amounts, quantities, and checkbox values
 - Tightens permission checks on theme settings in shortcodes and blocks
 - Stops form import from granting a higher user role than the importer has
+
+= Unreleased =
+- Improves the form editor canvas with a tighter top gap
+- Improves the Entries, Transactions and Reports pages: Entries remembers the rows-per-page choice and shows a subtle clear icon on the date range, plus clearer Payment Settings and Download report labels
+- Improves the forms list: one grouped actions menu shared with form pages, the whole title cell opens the editor, hidden columns are remembered, and the conversion rate never shows above 100%
+- Improves the form editor to match the new design: a form outline for long and multi-step forms, tooltips on the field toolbar, clearer delete-field messages, and tidier undo, redo and saved-versions buttons
+- Improves the form top bar: a form actions menu on every form screen, one-click shortcode copy, a New Form action in the admin search (press /), and the form preview opening at the last chosen device
+- Improves the form Integrations page: Add New Integration opens a sidebar that lists every integration with its logo and description, grouped by configured status, searchable and keyboard-navigable; setting up an unconfigured integration opens its settings without a page reload
+- Improves the form preview page with a tidy frame and a switch between the form on its own and the form with the styler
+- Improves the admin search (press /): results are grouped, every Global Settings screen and its main options are searchable, choosing an option opens and highlights it, and help articles are searchable
+- Improves the admin search further: typing a form name and an entry number opens that entry directly, with its status and submitter shown and spam or trashed entries left out; results can be filtered to one type with a click or the arrow keys
 
 = 6.2.15 (Date: September 30, 2026) =
 - Adds a Stripe Payment Element option to the inline Stripe field, with Apple Pay and Google Pay
@@ -670,207 +662,7 @@ You can get support from our official support thread at <a href="https://wpmanag
 - Improves overall plugin security and stability
 - Dev: [Upgrade Guide for developers](https://developers.fluentforms.com/upgrade-guide/6.2.0/)
 
-= 6.1.21 (Date: March 17, 2026) =
-- Adds subscription end date to auto-calculate bill_times for subscrition payments
-- Hardens Stripe SCA payment confirmation endpoints against fraud and DoS
-- Fixes spoofable form_id in SCA payment confirmation that could select wrong Stripe API key
-- Adds transaction status validation (intended state) to prevent unauthorized payment confirmations
-- Adds payment amount verification after Stripe confirms payment
-- Fixes missing capability check on MailChimp interest groups endpoint
-- Fixes unsanitized sort_by parameter in Logger and Submission queries
-
-= 6.1.20 (Date: March 04, 2026) =
-- Fixes Stripe coupon discount rounding losing cents on multi-quantity line items
-- Fixes step form save and resume
-
-= 6.1.19 (Date: February 25, 2026) =
-- Adds backward-compatibility for deprecated classes
-
-= 6.1.18 (Date: February 25, 2026) =
-- Improves file delete endpoint security
-- Adds input sanitization to all report data endpoints
-- Adds sanitization to payment receipt shortcode request parameters
-- Fixes SQL LIKE wildcard injection in field uniqueness validation
-- Fixes mixed SQL escaping patterns in post type queries
-
-= 6.1.17 (Date: February 3, 2026) =
-- Fix conversational form subscription plan not showing in payment summary when first option is selected
-- Fix Custom JS disappearing after reload
-- Fix conversational form “Other Option” field not appearing for radio buttons using Button Style
-
-= 6.1.16 (Date: January 30, 2026) =
-- Fix input image issue in conversational form
-- Fix form entries export issue
-
-= 6.1.15 (Date: January 29, 2026) =
-- Adds default form style option which will auto apply to all new forms with form styler(pro) support
-- Adds option to apply  default style to imported forms
-- Adds prefix/suffix options for textarea, URL and password fields
-- Adds mobile keyboard type options for number and mask inputs
-- Adds verified plugins suggestions page
-- Improves AI form builder security
-- Improves multiselect accessibility with Choices.js dropdown
-- Improves form title generation in form history
-- Improves form saving UX
-
-= 6.1.14 (Date: January 15, 2026) =
-- Fixes issue with numeric field
-- Adds a Form edit button in elementor form widget
-
-= 6.1.13 (Date: January 14, 2026) =
-- Adds mobile keyboard type option for numeric and Mask Input fields
-- Adds 'Inherit Theme' option for Form Style Template in Elementor widget
-- Adds more string translation support for WPML
-- Improves country names according to the latest ISO 3166-1 alpha-2 list
-- Fixes Business Logo upload issue in payment settings
-- Fixes Dynamic SmartCode not working for conversational forms
-
-= 6.1.12 (Date: December 26, 2025) =
-- Fixes delay with condition and range slider field
-- Fixes top performing form report count
-- Fixes Button Style “Other Option” input issue with images
-- Improves security and sanitization for confirmation messages
-
-= 6.1.11 (Date: December 4, 2025) =
-- Fixes issue with saving showing invalid json
-- Fixes default behavior of regex in advanced validation
-
-= 6.1.10 (Date: December 2, 2025) =
-- Fix global settings save issue
-- Support other option in Conversational Form
-- Fix form submission delay issue for a large condition set
-
-= 6.1.8 (Date: November 28, 2025) =
-- Improves client IP detection
-- Improves sanitizations and security
-
-= 6.1.7 (Date: November 21, 2025) =
-- Added autosave feature global settings for Form Editor
-- Fix button issue with payment shortcode
-- Fix date timezone issue with form schedule
-
-= 6.1.6 (Date: November 12, 2025) =
-- Fix block css issue
-- Fix conversational form shortcode warnings
-
-= 6.1.5 (Date: November 12, 2025) =
-- Adds Gutenberg Block Form Style Customization
-- Adds Conversational Form Editor shortcode support
-- Adds Custom CSS/JS support in form AI creation (beta)
-- Adds warning message for Name Attribute changes to prevent entry data loss
-- Adds a dropdown in permission manager selection
-- Add signature field support in conversational form (For signature addon)
-- Updates export library to OpenSpout for better compatibility
-- Updates action Scheduler library to latest version
-- Improves database query performance with optimized indexes
-- Improves accessibility improvements for screen readers
-- Improves translations
-- Improves Design Preview color handling with block themes
-- Improves plugin security and escaping from plugin check suggestions
-- Fixes Payment Form submission failures inside Elementor popups
-- Fixes Custom style CSS backtick insertion issue
-- Fixes country name from "Turkey" to "Türkiye"
-- Fixes {user.meta.meta_key} shortcode for non-English languages
-- Fixes Advanced Filter UX issue with persistent dialog box
-- Fixes textarea line break in entry import/export
-- Fixes Entries table showing option values instead of labels for radio/select fields
-- Fixes Quantity field default value not working with conditional logic
-
-= 6.1.4 (Date: September 23, 2025) =
-– Updates language files
-
-= 6.1.3 (Date: September 23, 2025) =
-– Fixes Elementor backend editor not working when Fluent Forms was added
-– Fixes the multiple choice field not working in Elementor popup
-– Fixes Report Page UI not properly showing in RTL
-– Fixes Stripe payment error when global auto-load CAPTCHA is enabled in conversational forms
-– Fixes the Conversational Form Phone Field to return numbers in the full International format
-– Fixes Custom User Meta Fields not populating
-– Fixes the phone field search input style height
-– Fixes email notification triggering for empty payment method form
-– Fixes the PDF Download link in confirmation message
-– Fixes PHP 8 compatibility issues with Excel exports
-– Fixes the range slider in conversational forms causing incorrect progress percentage
-
-= 6.1.2 (Date: August 29, 2025) =
-– Changes iplocation service for country restriction
-– Fixes subscription payment translation issue
-
-= 6.1.1 (Date: August 27, 2025) =
-– Adds Report module
-– Adds conversational forms scroll to top option
-– Adds close button to payment summary items
-– Adds keyboard shortcut for delete input field in the editor
-– Adds conversational forms terms and condition hide disagree button
-– Adds injectable custom Vue component on form editor field view
-– Improves Export entries fields by remembering last selected fields
-– Improves IP detection
-– Improves consistency of settings deletion of captcha
-– Fixes form API empty title retrieval issue
-– Fixes WPForm Migrator with empty forms
-– Fixes radio field customization UI default value selection
-– Fixes video playback in Support section
-– Fixes CleanTalk/Akismet protection spam submitting forms twice
-– Fixes integrations page sidebar menu selection indication on reload
-– Fixes conversational forms GDPR checkbox implementation
-– Fixes captcha conflict when global and form-specific settings differ
-– Fixes hide after submission option setting for conversational forms
-– Fixes Terms & Conditions field validation error messages for not Accepted
-– Removes un used Reset Form button from conversational forms form settings
-– Fixes payment method 'Test' Instead 'Offline' in payments shortcode
-– Fixes multiple address field autocomplete in conversational forms
-– Fixes submission on Enter key press with selected radio/checkbox using keyboard
-– Fixes entries chart date range filtering
-– Fixes database creation errors in WordPress Studio environments
-– Fixed trailing comma in keyword restriction that incorrectly blocked all submissions
-– Fixes WP Text Editor sanitizer removing links in success messages with search parameters
-– Fixes Object Injection Vulnerability unserialize issue when using user profile specific shortcodes
-
-= 6.1.0. (Date: August 26, 2025) =
-– Added Fluent Forms Report module
-– Added conversational forms scroll to top option
-– Added keyboard shortcut for delete input field in the editor
-– Improved Export entries fields by remembering last selected fields
-– Improved IP detection
-– Improved consistency of settings deletion notifications
-– Fixed form API empty title retrieval issue
-– Fixed WPForm Migrator with empty forms
-– Fixed radio field customization UI default value selection
-– Fixed video playback in Support section
-– Fixed CleanTalk/Akismet protection spam submitting forms twice
-– Fixed integrations page sidebar menu selection indication on reload
-– Fixed conversational forms GDPR checkbox implementation
-– Fixed captcha conflict when global and form-specific settings differ
-– Fixed hide after submission option setting for conversational forms
-– Fixed Terms & Conditions field validation error messages for not Accepted
-– Removed non-functional Reset Form button from conversational forms
-– Fixed payment method 'Test' Instead 'Offline' in payments shortcode
-– Fixed multiple address field autocomplete in conversational forms
-– Fixed submission on Enter key press with selected radio/checkbox using keyboard
-– Fixed entries chart date range filtering
-– Fixed database creation errors in WordPress Studio environments
-– Fixed trailing comma in keyword restriction that incorrectly blocked all submissions
-– Fixed WP Text Editor sanitizer removing links in success messages with search parameters
-– Fixed Object Injection Vulnerability unserialize issue when using user profile specific shortcodes
-– Close button to payment summary items
-
-= 6.0.4 (Date: May 29, 2025) =
-– Fixed the net promoter score field's zero (0) value in the visual report
-– Fixed the multi-select values in the submission including commas
-– Fixed tooltip/help message
-– Fixed conversational form address field default value meta smart code
-– Fixed conversational form section break image layout position
-– Fixed email attachment missing for WordPress subdirectory
-– Fixed conversational form name and address fields prefilled using URL params
-– Fixed keyword-based restriction if IPInfo access key is provided
-– Fixed conversational form invisible turnstile autoload
-– Fixed email notification/integration sending after payment status change to paid
-– Fixed turnstile with WP Rocket compatibility
-– Improved honeypot condition check
-– Added support for WPML translation with the `Multilingual Forms for Fluent Forms with WPML` addon
-…
-
-[View full changelog for all versions](https://fluentforms.com/docs/changelog/).
+See the full changelog at https://fluentforms.com/docs/changelog/
 
 == Upgrade Notice ==
 The latest Version is compatible with previous version, So nothing to worry

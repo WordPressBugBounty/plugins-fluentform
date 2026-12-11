@@ -10,6 +10,8 @@ use FluentForm\App\Modules\Payments\PaymentHelper;
 use FluentForm\App\Modules\Payments\PaymentMethods\Stripe\StripeSettings;
 use FluentForm\Framework\Helpers\ArrayHelper;
 use FluentForm\App\Modules\Form\Settings\FormCssJs;
+use FluentForm\App\Services\ModernAdmin\FormSettingsPage;
+use FluentForm\App\Services\ModernAdmin\ModernAdmin;
 use FluentForm\App\Services\FluentConversational\Classes\Converter\Converter;
 use FluentForm\App\Services\FluentConversational\Classes\Elements\WelcomeScreen;
 
@@ -29,10 +31,37 @@ class Form
 
         add_action('fluentform/form_application_view_conversational_design', [$this, 'renderDesignSettings'], 10, 1);
 
+        add_action('admin_init', [$this, 'redirectDesignPageToAppearance']);
+
         add_filter('fluentform/editor_element_settings_placement', [$this, 'maybeAlterPlacement'], 10, 2);
+
+        add_filter('fluentform/share_link_required_key', [$this, 'shareLinkRequiredKey'], 10, 2);
 
         // elements
         new WelcomeScreen();
+    }
+
+    /**
+     * The Security Code a conversational form needs on submit, when it takes entries only through its share link.
+     *
+     * @param string $requiredKey
+     * @param object $form
+     * @return string
+     */
+    public function shareLinkRequiredKey($requiredKey, $form)
+    {
+        if (!Helper::isConversionForm($form->id)) {
+            return $requiredKey;
+        }
+
+        $metaSettings = $this->getMetaSettings($form->id);
+        $shareKey = (string) ArrayHelper::get($metaSettings, 'share_key');
+
+        if ('' === $shareKey || 'yes' !== ArrayHelper::get($metaSettings, 'share_link_only')) {
+            return $requiredKey;
+        }
+
+        return $shareKey;
     }
 
     public function pushDesignTab($menuItems, $formId)
@@ -54,6 +83,31 @@ class Form
         }
 
         return $newItems;
+    }
+
+    /** With the modern admin on, the classic Design page is the Appearance screen; `ff_legacy=1` still reaches it. */
+    public function redirectDesignPageToAppearance()
+    {
+        $request = wpFluentForm()->request;
+
+        if ('fluent_forms' !== sanitize_key($request->get('page'))
+            || 'conversational_design' !== sanitize_key($request->get('route'))
+        ) {
+            return;
+        }
+
+        $formId = intval($request->get('form_id'));
+
+        if (!ModernAdmin::isActive()
+            || ModernAdmin::forcedLegacy()
+            || !Helper::isConversionForm($formId)
+            || !Acl::hasPermission('fluentform_forms_manager', $formId)
+        ) {
+            return;
+        }
+
+        wp_safe_redirect(admin_url('admin.php' . FormSettingsPage::appearancePath($formId)));
+        exit;
     }
 
     public function renderDesignSettings($formId)
@@ -142,6 +196,7 @@ class Form
             'description'      => '',
             'featured_image'   => '',
             'share_key'        => '',
+            'share_link_only'  => 'no',
             'google_font_href' => '',
             'font_css'         => '',
             'i18n'             => [
@@ -757,6 +812,11 @@ class Form
             }
         }
 
+        $extraInputs = $this->getExtraHiddenInputs($formId);
+        if ($shareKey && (string) $providedKey === (string) $shareKey) {
+            $extraInputs['__ff_share_key'] = $shareKey;
+        }
+
         $isRenderable = apply_filters('fluentform/is_form_renderable', [
             'status'  => true,
             'message' => '',
@@ -809,7 +869,7 @@ class Form
             'i18n'                     => $metaSettings['i18n'],
             'design'                   => $designSettings,
             'hasPro'                   => defined('FLUENTFORMPRO'),
-            'extra_inputs'             => $this->getExtraHiddenInputs($formId),
+            'extra_inputs'             => $extraInputs,
             'uploading_txt'            => __('Uploading', 'fluentform'),
             'upload_completed_txt'     => __('100% Completed', 'fluentform'),
             'unknown_error_txt'        => __('An unknown error occurred', 'fluentform'),

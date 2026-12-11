@@ -11,19 +11,31 @@ class GlobalIntegrationService
     // detected again on save so a re-posted mask never overwrites a live secret.
     const REDACTION_MASK = '********';
 
-    public function get($attr)
+    /**
+     * An integration's stored global settings, unmasked; read without building its field schema.
+     *
+     * @param string $settingsKey
+     * @return mixed
+     */
+    public function settings($settingsKey)
     {
-        $settingsKey = sanitize_text_field(Arr::get($attr, 'settings_key'));
         $settings = apply_filters_deprecated(
             'fluentform_global_integration_settings_' . $settingsKey,
             [
-                []
+                [],
             ],
             FLUENTFORM_FRAMEWORK_UPGRADE,
             'fluentform/global_integration_settings_' . $settingsKey,
             'Use fluentform/global_integration_settings_' . $settingsKey . ' instead of fluentform_global_integration_settings_' . $settingsKey
         );
-        $settings = apply_filters('fluentform/global_integration_settings_' . $settingsKey, $settings);
+
+        return apply_filters('fluentform/global_integration_settings_' . $settingsKey, $settings);
+    }
+
+    public function get($attr)
+    {
+        $settingsKey = sanitize_text_field(Arr::get($attr, 'settings_key'));
+        $settings = $this->settings($settingsKey);
 
         // OAuth tokens and legacy credentials may not have a UI field declaration.
         // Mask the response only, including failed connections that retain secrets.
@@ -46,7 +58,7 @@ class GlobalIntegrationService
         $fieldSettings = apply_filters_deprecated(
             'fluentform_global_integration_fields_' . $settingsKey,
             [
-                []
+                [],
             ],
             FLUENTFORM_FRAMEWORK_UPGRADE,
             'fluentform/global_integration_fields_' . $settingsKey,
@@ -54,43 +66,45 @@ class GlobalIntegrationService
         );
         $fieldSettings = apply_filters('fluentform/global_integration_fields_' . $settingsKey, $fieldSettings);
         if (!$fieldSettings) {
-            $message = __('Sorry! No integration failed found with: ', 'fluentform').$settingsKey;
-           return [
-               'status' => false,
-               'message'=> $message,
-               'integration' => $settings,
-               'settings'    => $fieldSettings,
-           ];
+            $message = __('Sorry! No integration failed found with: ', 'fluentform') . $settingsKey;
+            return [
+                'status' => false,
+                'message'=> $message,
+                'integration' => $settings,
+                'settings'    => $fieldSettings,
+            ];
         }
-        
-        if (!Arr::exists($fieldSettings,'save_button_text')) {
+
+        if (!Arr::exists($fieldSettings, 'save_button_text')) {
             $fieldSettings['save_button_text'] = __('Save Settings', 'fluentform');
         }
-        
-        if (!Arr::exists($fieldSettings,'valid_message')) {
+
+        if (!Arr::exists($fieldSettings, 'valid_message')) {
             $fieldSettings['valid_message'] = __('Your API Key is valid', 'fluentform');
         }
-        
-        if (!Arr::exists($fieldSettings,'invalid_message')) {
+
+        if (!Arr::exists($fieldSettings, 'invalid_message')) {
             $fieldSettings['invalid_message'] = __('Your API Key is not valid', 'fluentform');
         }
 
-        // SECURITY (FINDING-16): the stored settings carry long-lived third-party credentials
-        // (API keys, tokens). This read endpoint is reachable by delegated roles and the payload
-        // returned them verbatim — hide_on_valid only hid the field in the Vue UI, not in the REST
-        // response. When the integration is connected and its credential fields are hidden anyway
-        // (hide_on_valid), redact the declared field values so the browser never receives the
-        // secret. The save path restores any field posted back still masked (see
-        // unmaskCredentials), so a re-saved connected integration — e.g. the "Verify Connection
-        // Again" button, which re-POSTs the loaded payload — can never overwrite a live credential
-        // with the mask.
+        // SECURITY (FINDING-16): this read endpoint is reachable by delegated roles and
+        // returned stored credentials verbatim — hide_on_valid only hid the field in the
+        // UI, not in the response. Masked here whenever the screen renders the connected
+        // card instead of the fields, and unmaskCredentials() restores anything posted
+        // back still masked, so a re-save cannot overwrite a live secret with the mask.
+        // EVERY stored string, not just the declared fields: Amocrm/Zoho/Salesforce keep
+        // `access_token` and `refresh_token` beside the fields they declare.
         if (is_array($settings) && !empty($fieldSettings['hide_on_valid']) && !empty($settings['status'])) {
-            foreach (array_keys((array) Arr::get($fieldSettings, 'fields', [])) as $credentialKey) {
-                if (!empty($settings[$credentialKey]) && is_string($settings[$credentialKey])) {
-                    $settings[$credentialKey] = self::REDACTION_MASK;
+            $readAsData = $this->keysReadAsData($fieldSettings);
+
+            foreach ($settings as $key => $value) {
+                if (!in_array($key, $readAsData, true) && !empty($value) && is_string($value)) {
+                    $settings[$key] = self::REDACTION_MASK;
                 }
             }
         }
+
+        $settings = $this->deriveModuleStatus($settingsKey, $settings, $fieldSettings);
 
         return [
             'status' => true,
@@ -98,14 +112,90 @@ class GlobalIntegrationService
             'settings'    => $fieldSettings,
         ];
     }
-    
+
     /**
-     * Restore any credential the browser posted back still masked (REDACTION_MASK)
-     * to its real stored value before it is persisted. get() redacts connected
-     * credentials on read; without this, re-saving a connected integration — the
-     * "Verify Connection Again" button re-POSTs the loaded payload verbatim, and
-     * several handlers persist BEFORE their auth test — would overwrite a live key
-     * with '********'. Stored settings come from the same filter get() reads.
+     * Masking `status` or a `depends_on` target strands the screen.
+     *
+     * @return array<int, string>
+     */
+    protected function keysReadAsData($fieldSettings)
+    {
+        $keys = ['status'];
+
+        foreach ((array) Arr::get($fieldSettings, 'fields', []) as $field) {
+            foreach ((array) Arr::get($field, 'dependency', []) as $rule) {
+                $dependsOn = Arr::get($rule, 'depends_on');
+
+                if ($dependsOn) {
+                    $keys[] = $dependsOn;
+                }
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * `hide_on_valid: false` means there is no credential to verify, so "active"
+     * can only mean the module is on. Elsewhere `status` is the provider's own
+     * verdict on its API key and must not be overwritten.
+     */
+    protected function deriveModuleStatus($settingsKey, $settings, $fieldSettings)
+    {
+        if (!is_array($settings) || false !== Arr::get($fieldSettings, 'hide_on_valid')) {
+            return $settings;
+        }
+
+        $moduleKey = $this->moduleKeyFor($settingsKey);
+
+        if ($moduleKey) {
+            $settings['status'] = $this->isEnabled($moduleKey);
+        }
+
+        return $settings;
+    }
+
+    /**
+     * Empty unless the module registry tracks this key: Google Maps is also
+     * `hide_on_valid: false` but absent from it, so its own status stands.
+     */
+    protected function moduleKeyFor($settingsKey)
+    {
+        $modules = get_option('fluentform_global_modules_status');
+
+        if (!is_array($modules)) {
+            return '';
+        }
+
+        $components = apply_filters_deprecated(
+            'fluentform_global_settings_components',
+            [
+                [],
+            ],
+            FLUENTFORM_FRAMEWORK_UPGRADE,
+            'fluentform/global_settings_components',
+            'Use fluentform/global_settings_components instead of fluentform_global_settings_components.'
+        );
+        $components = apply_filters('fluentform/global_settings_components', $components);
+
+        foreach ((array) $components as $key => $component) {
+            if (Arr::get($component, 'settings_key') === $settingsKey && array_key_exists($key, $modules)) {
+                return $key;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Restore credentials posted back as REDACTION_MASK, so re-saving a connected
+     * integration ("Verify Connection Again") keeps the live key. Refused when any
+     * other field differs from the stored settings.
+     *
+     * @param string $settingsKey
+     * @param mixed  $integration
+     * @return mixed
+     * @throws Exception When a masked credential comes with changed settings.
      */
     public function unmaskCredentials($settingsKey, $integration)
     {
@@ -113,18 +203,60 @@ class GlobalIntegrationService
             return $integration;
         }
 
-        $stored = apply_filters('fluentform/global_integration_settings_' . $settingsKey, []);
+        // The same read get() masks, deprecated hook included, or a posted mask overwrites the live credential.
+        $stored = $this->settings($settingsKey);
         if (!is_array($stored)) {
             return $integration;
         }
 
+        $restoredKeys = [];
         foreach ($integration as $key => $value) {
             if (self::REDACTION_MASK === $value && isset($stored[$key]) && is_string($stored[$key])) {
                 $integration[$key] = $stored[$key];
+                $restoredKeys[] = $key;
+            }
+        }
+
+        if (!$restoredKeys) {
+            return $integration;
+        }
+
+        // A restored secret may only go back to the endpoint it was saved with
+        foreach ($integration as $key => $value) {
+            if ('status' === $key || in_array($key, $restoredKeys, true)) {
+                continue;
+            }
+
+            $storedValue = array_key_exists($key, $stored) ? $stored[$key] : null;
+            if ($this->comparableValue($value) !== $this->comparableValue($storedValue)) {
+                throw new Exception(esc_html__('To change these settings, enter the API key again.', 'fluentform'));
             }
         }
 
         return $integration;
+    }
+
+    /**
+     * A setting as the admin form posts it back, so a stored value matches its posted copy.
+     *
+     * @param mixed $value
+     * @return mixed
+     */
+    private function comparableValue($value)
+    {
+        if (is_array($value)) {
+            return array_map([$this, 'comparableValue'], $value);
+        }
+
+        if (true === $value || 'true' === $value) {
+            return '1';
+        }
+
+        if (false === $value || 'false' === $value || null === $value) {
+            return '';
+        }
+
+        return is_scalar($value) ? (string) $value : wp_json_encode($value);
     }
 
     public function isEnabled($integrationKey)
@@ -132,22 +264,24 @@ class GlobalIntegrationService
         $globalModules = get_option('fluentform_global_modules_status');
         $isEnabled = $globalModules && isset($globalModules[$integrationKey]) && 'yes' == $globalModules[$integrationKey];
 
-        return apply_filters('fluentform/is_integration_enabled_'.$integrationKey, $isEnabled);
+        return apply_filters('fluentform/is_integration_enabled_' . $integrationKey, $isEnabled);
     }
 
     /**
-     * @param $args - key value pair array
+     * Turn a registered module on or off.
+     *
+     * @param array $args module_key and module_status (yes|no)
      * @throws Exception
      * @return void
      */
     public function updateModuleStatus($args) {
         $moduleKey = sanitize_text_field(Arr::get($args, 'module_key'));
         $moduleStatus = sanitize_text_field(Arr::get($args, 'module_status'));
-        if (!$moduleKey || !in_array($moduleStatus, ['yes', 'no'])) {
+        if (!$moduleKey || !in_array($moduleStatus, ['yes', 'no'], true)) {
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception message, not output
             throw new Exception(__('Status update failed. Not valid module or status', 'fluentform'));
         }
-        $modules = (array)get_option('fluentform_global_modules_status');
+        $modules = (array) get_option('fluentform_global_modules_status');
 
         if (!$this->isTogglableModuleKey($moduleKey, $modules)) {
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception message, not output

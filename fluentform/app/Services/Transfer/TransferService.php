@@ -2,7 +2,7 @@
 
 namespace FluentForm\App\Services\Transfer;
 
-defined('ABSPATH') or die;
+defined('ABSPATH') || die;
 
 use FluentForm\App\Services\FormBuilder\AutocompleteTokens;
 use Exception;
@@ -16,23 +16,77 @@ use FluentForm\App\Modules\Form\FormDataParser;
 use FluentForm\App\Modules\Form\FormFieldsParser;
 use FluentForm\App\Services\FormBuilder\ShortCodeParser;
 use FluentForm\App\Services\FormBuilder\DateConfigPolicy;
+use FluentForm\App\Services\Settings\SettingsService;
 use FluentForm\Framework\Foundation\App;
 use FluentForm\Framework\Http\Request\File;
 use FluentForm\Framework\Support\Arr;
 
 class TransferService
 {
+    /**
+     * Import metas with post_settings first, so a post feed is judged against the imported post type.
+     *
+     * @param array $metas
+     * @return array
+     */
+    protected static function metasInSaveOrder($metas)
+    {
+        $first = [];
+        $rest = [];
+        foreach ((array) $metas as $meta) {
+            if ('post_settings' === Arr::get($meta, 'meta_key')) {
+                $first[] = $meta;
+            } else {
+                $rest[] = $meta;
+            }
+        }
+
+        return array_merge($first, $rest);
+    }
+
+    /**
+     * Run an imported meta value through the same key rule and store filter as the settings editor, as the importing user.
+     * JSON objects and arrays reach the filter decoded; any other value reaches it as imported.
+     *
+     * @param string $metaKey
+     * @param mixed  $metaValue
+     * @param int    $formId
+     * @return array{0: bool, 1: mixed} Whether the row may be stored, and the value to store.
+     */
+    protected static function filterImportedMetaValue($metaKey, $metaValue, $formId)
+    {
+        if (!SettingsService::isCanonicalMetaKey($metaKey)) {
+            return [false, null];
+        }
+
+        $decoded = is_string($metaValue) ? json_decode($metaValue, true) : null;
+        $filterInput = is_array($decoded) ? $decoded : $metaValue;
+
+        try {
+            $filtered = apply_filters('fluentform/before_store_form_meta', $filterInput, $metaKey, $formId, 0);
+        } catch (\FluentForm\Framework\Validator\ValidationException $e) {
+            return [false, null];
+        }
+
+        // Re-encoding an untouched value would turn {} into [].
+        if ($filtered === $filterInput) {
+            return [true, $metaValue];
+        }
+
+        return [true, is_array($filtered) ? wp_json_encode($filtered) : $filtered];
+    }
+
     public static function sanitizeImportedMetaValue($metaKey, $metaValue)
     {
         if (!is_string($metaValue)) {
             return $metaValue;
         }
 
-        if ($metaKey === '_custom_form_css') {
+        if ('_custom_form_css' === $metaKey) {
             return fluentformSanitizeCSS($metaValue);
         }
 
-        if ($metaKey === '_custom_form_js') {
+        if ('_custom_form_js' === $metaKey) {
             return fluentform_kses_js($metaValue);
         }
 
@@ -40,7 +94,7 @@ class TransferService
         if (is_array($decoded) || is_object($decoded)) {
             self::sanitizeJsonNode($decoded);
             $encoded = wp_json_encode($decoded);
-            return $encoded ?: $metaValue;
+            return $encoded ? $encoded : $metaValue;
         }
 
         return wp_kses_post($metaValue);
@@ -169,7 +223,7 @@ class TransferService
     }
 
     /**
-     * kses cleans string values only, so an `onfocus` KEY survives an import untouched.
+     * KSES cleans string values only, so an `onfocus` KEY survives an import untouched.
      * Shares the Helper rule so the two write paths cannot drift apart.
      */
     private static function dropEventHandlerAttributeKeys($attributes)
@@ -206,20 +260,20 @@ class TransferService
         foreach ($result as $item) {
             $form = json_decode($item);
             $formMetaFiltered = array_filter($form->form_meta, function ($item) {
-                return ($item->meta_key !== '_total_views');
+                return ('_total_views' !== $item->meta_key);
             });
             $form->metas = $formMetaFiltered;
             $form->form_fields = json_decode($form->form_fields);
             $forms[] = $form;
         }
 
-        $fileName = 'fluentform-export-forms-' . count($forms) . '-' . date('d-m-Y') . '.json';
+        $fileName = 'fluentform-export-forms-' . count($forms) . '-' . date('d-m-Y') . '.json'; // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date -- the file name's date, as exports have always named it
 
         header('Content-disposition: attachment; filename=' . $fileName);
 
         header('Content-type: application/json');
 
-        echo json_encode(array_values($forms)); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $forms is escaped before being passed in.
+        echo json_encode(array_values($forms)); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped, WordPress.WP.AlternativeFunctions.json_encode_json_encode -- $forms is escaped before being passed in; output unchanged.
 
         die();
     }
@@ -251,6 +305,8 @@ class TransferService
     }
 
     /**
+     * Import forms, with their meta, from an exported JSON file.
+     *
      * @param File $file The uploaded JSON file
      * @param bool $applyDefaultStyle Whether to apply default style settings to imported forms
      * @throws Exception
@@ -263,11 +319,13 @@ class TransferService
             $restrictedCodeForms = 0;
             if ($forms && is_array($forms)) {
                 foreach ($forms as $formItem) {
-                    $formFields = json_encode([]);
-                    if ($fields = Arr::get($formItem, 'form', '')) {
-                        $formFields = json_encode($fields);
-                    } elseif ($fields = Arr::get($formItem, 'form_fields', '')) {
-                        $formFields = json_encode($fields);
+                    $formFields = json_encode([]); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- stored or exported as before; wp_json_encode can re-encode invalid UTF-8
+                    $fields = Arr::get($formItem, 'form', '');
+                    $legacyFields = Arr::get($formItem, 'form_fields', '');
+                    if ($fields) {
+                        $formFields = json_encode($fields); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- stored or exported as before; wp_json_encode can re-encode invalid UTF-8
+                    } elseif ($legacyFields) {
+                        $formFields = json_encode($legacyFields); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- stored or exported as before; wp_json_encode can re-encode invalid UTF-8
                     } else {
                         throw new Exception(esc_html__('You have a faulty JSON file, please export the Fluent Forms again.', 'fluentform'));
                     }
@@ -287,13 +345,14 @@ class TransferService
                                 Arr::get($decodedFields, 'fields', []),
                                 $droppedDateConfigs
                             );
-                            $formFields = wp_json_encode($decodedFields) ?: $formFields;
+                            $encodedFields = wp_json_encode($decodedFields);
+                            $formFields = $encodedFields ? $encodedFields : $formFields;
                         }
                     }
 
                     $formTitle = sanitize_text_field(Arr::get($formItem, 'title'));
                     $form = [
-                        'title'       => $formTitle ?: 'Blank Form',
+                        'title'       => $formTitle ? $formTitle : 'Blank Form',
                         'form_fields' => $formFields,
                         'status'      => sanitize_text_field(Arr::get($formItem, 'status', 'published')),
                         'has_payment' => sanitize_text_field(Arr::get($formItem, 'has_payment', 0)),
@@ -318,7 +377,7 @@ class TransferService
                     $skippedCustomCode = $droppedDateConfigs > 0;
 
                     if (isset($formItem['metas'])) {
-                        foreach ($formItem['metas'] as $metaData) {
+                        foreach (static::metasInSaveOrder($formItem['metas']) as $metaData) {
                             $metaKey = sanitize_text_field(Arr::get($metaData, 'meta_key'));
                             $metaValue = Arr::get($metaData, 'value');
                             // SECURITY (FINDING-08): Customizer::store() refuses to save custom
@@ -334,14 +393,18 @@ class TransferService
                                 $skippedCustomCode = true;
                                 continue;
                             }
-                            if ('ffc_form_settings_generated_css' == $metaKey || 'ffc_form_settings_meta' == $metaKey) {
+                            if ('ffc_form_settings_generated_css' === $metaKey || 'ffc_form_settings_meta' === $metaKey) {
                                 $metaValue = str_replace('ff_conv_app_' . Arr::get($formItem, 'id'), 'ff_conv_app_' . $formId, $metaValue);
                             }
                             $metaValue = static::sanitizeImportedMetaValue($metaKey, $metaValue);
                             $metaValue = static::capImportedUserRegistrationRole($metaKey, $metaValue, $formId);
+                            [$accepted, $metaValue] = static::filterImportedMetaValue($metaKey, $metaValue, $formId);
+                            if (!$accepted) {
+                                continue;
+                            }
                             $settings = [
                                 'form_id'  => $formId,
-                                'meta_key' => $metaKey,
+                                'meta_key' => $metaKey, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- insert row, not a query
                                 'value'    => $metaValue,
                             ];
                             FormMeta::insert($settings);
@@ -355,13 +418,17 @@ class TransferService
                         ];
                         foreach ($oldKeys as $key) {
                             if (isset($formItem[$key])) {
-                                FormMeta::persist($formId, $key, json_encode(Arr::get($formItem, $key)));
+                                $legacyValue = json_encode(Arr::get($formItem, $key)); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- stored or exported as before; wp_json_encode can re-encode invalid UTF-8
+                                [$accepted, $legacyValue] = static::filterImportedMetaValue($key, $legacyValue, $formId);
+                                if ($accepted) {
+                                    FormMeta::persist($formId, $key, $legacyValue);
+                                }
                             }
                         }
                     }
 
                     if ($skippedCustomCode) {
-                        $restrictedCodeForms++;
+                        ++$restrictedCodeForms;
                     }
 
                     do_action('fluentform/form_imported', $formId);
@@ -398,11 +465,11 @@ class TransferService
             exit('No Form Found');
         }
         $type = sanitize_key(Arr::get($args, 'format', 'csv'));
-        if (!in_array($type, ['csv', 'ods', 'xlsx', 'json'])) {
+        if (!in_array($type, ['csv', 'ods', 'xlsx', 'json'], true)) {
             exit('Invalid requested format');
         }
         self::markDownloadStarted(Arr::get($args, 'download_token'));
-        if ('json' == $type) {
+        if ('json' === $type) {
             self::exportAsJSON($form, $args);
         }
         if (!defined('FLUENTFORM_DOING_CSV_EXPORT')) {
@@ -496,7 +563,7 @@ class TransferService
                 $noteValues = isset($notesMap[$submission->id]) ? $notesMap[$submission->id] : [];
                 if (!empty($noteValues)) {
                     // SECURITY (FINDING-17): notes are submitter-influenceable and were exported raw.
-                    $temp[] = Helper::sanitizeForCSV(implode(", ", $noteValues));
+                    $temp[] = Helper::sanitizeForCSV(implode(', ', $noteValues));
                 }
             }
 
@@ -558,7 +625,7 @@ class TransferService
         //filter out unselected fields
         if (Arr::has($args, 'fields_to_export_defined') || !empty($selectedLabels)) {
             foreach ($inputLabels as $key => $value) {
-                if (!in_array($key, $selectedLabels) && isset($inputLabels[$key])) {
+                if (!in_array($key, $selectedLabels) && isset($inputLabels[$key])) { // phpcs:ignore WordPress.PHP.StrictInArray.MissingTrueStrict -- numeric field keys arrive as ints or strings
                     unset($inputLabels[$key]);
                 }
             }
@@ -692,7 +759,7 @@ class TransferService
                 return $submission->payment_status ?? '';
             },
             'payment_total' => function ($submission) {
-                return round(($submission->payment_total ?? 0) / 100, 1);
+                return round(($submission->payment_total ?? 0) / 100, 2);
             },
             'currency' => function ($submission) {
                 return $submission->currency ?? '';
@@ -715,7 +782,7 @@ class TransferService
             $submission->response = json_decode($submission->response, true);
         }
         self::sendDownloadHeaders('application/json', self::getReadableExportFileName($form->title) . '.json');
-        echo json_encode($submissions); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $submissions is escaped before being passed in.
+        echo json_encode($submissions); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped, WordPress.WP.AlternativeFunctions.json_encode_json_encode -- $submissions is escaped before being passed in; output unchanged.
         exit();
     }
 
@@ -727,7 +794,7 @@ class TransferService
             $sanitizedTitle = 'export';
         }
 
-        return $sanitizedTitle . '-' . date('Y-m-d');
+        return $sanitizedTitle . '-' . date('Y-m-d'); // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date -- the file name's date, as exports have always named it
     }
 
     /**
@@ -823,7 +890,7 @@ class TransferService
         }, $data);
         // Load Composer autoloader for OpenSpout
         require_once FLUENTFORM_DIR_PATH . '/vendor/autoload.php';
-        $fileName = ($fileName) ? $fileName . '.' . $type : 'export-data-' . date('d-m-Y') . '.' . $type;
+        $fileName = ($fileName) ? $fileName . '.' . $type : 'export-data-' . date('d-m-Y') . '.' . $type; // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date -- the file name's date, as exports have always named it
 
         // Create writer based on type
         switch (strtolower($type)) {

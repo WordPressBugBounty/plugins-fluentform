@@ -104,7 +104,7 @@ class McpSettingsController extends Controller
         return $this->sendSuccess([
             'mcp_enabled' => $stored,
             'message'     => $stored
-                ? __('MCP enabled. AI agents with a valid application password can now reach the FluentForm tools.', 'fluentform')
+                ? __('MCP enabled. AI agents with a valid application password can now reach the Fluent Forms tools.', 'fluentform')
                 : __('MCP disabled. The endpoint will reject requests until re-enabled.', 'fluentform'),
         ]);
     }
@@ -123,7 +123,7 @@ class McpSettingsController extends Controller
         $canAutoInstall = (bool) apply_filters('fluent_toolkit/can_auto_install', false);
         if (!$canAutoInstall) {
             return $this->sendError([
-                'message'              => __('Automatic install needs a Fluent Pro plugin. Install FluentHub / Fluent Toolkit manually, then reload this page to connect FluentForm with AI agents.', 'fluentform'),
+                'message'              => __('Automatic install needs a Fluent Pro plugin. Install FluentHub / Fluent Toolkit manually, then reload this page to connect Fluent Forms with AI agents.', 'fluentform'),
                 'toolkit_download_url' => self::TOOLKIT_DOWNLOAD_URL,
             ]);
         }
@@ -150,14 +150,62 @@ class McpSettingsController extends Controller
         }
 
         $available = MCPInit::adapterAvailable();
+        $installed = $this->isToolkitInstalled();
 
-        return $this->sendSuccess([
-            'adapter_available' => $available,
-            'toolkit_installed' => $this->isToolkitInstalled(),
-            'message'           => $available
-                ? __('Adapter installed and activated. The MCP endpoint is ready.', 'fluentform')
-                : __('Adapter installed. Please reload this page to finish connecting the MCP endpoint.', 'fluentform'),
-        ]);
+        // `!$available` alone is ambiguous: a plugin activated moments ago is
+        // often not loadable until the next request, which is a success that
+        // needs a reload. `$installed` separates that from the install never
+        // having landed at all — an unwritable filesystem, a failed download, a
+        // credentials prompt, a fatal on activation. Reporting the second as
+        // success toasted "Adapter installed" in green and then re-rendered the
+        // same Install button underneath it, so the reader pressed it again.
+        $outcome = static::installOutcome($installed, $available);
+
+        return $outcome['ok'] ? $this->sendSuccess($outcome['body']) : $this->sendError($outcome['body']);
+    }
+
+    /**
+     * What an install attempt amounts to, separated from the response.
+     *
+     * `!$available` alone is ambiguous: a plugin activated moments ago is often
+     * not loadable until the next request, which is a SUCCESS that needs a
+     * reload. `$installed` separates that from the install never having landed
+     * — an unwritable filesystem, a failed download, a fatal on activation.
+     * Reporting the second as success toasted "Adapter installed" in green and
+     * then re-rendered the same Install button underneath it.
+     *
+     * A pure function so both branches are testable: `wp_send_json_*` ends in
+     * `die()`, and faking plugin state through `get_plugins()` fights the cache
+     * rather than the logic.
+     *
+     * @param bool $installed
+     * @param bool $available
+     * @return array{ok: bool, body: array}
+     */
+    public static function installOutcome($installed, $available)
+    {
+        if (!$installed) {
+            return [
+                'ok'   => false,
+                'body' => [
+                    'message'              => __('The adapter could not be installed automatically. Install FluentHub / Fluent Toolkit manually, then reload this page.', 'fluentform'),
+                    'toolkit_download_url' => self::TOOLKIT_DOWNLOAD_URL,
+                    'adapter_available'    => false,
+                    'toolkit_installed'    => false,
+                ],
+            ];
+        }
+
+        return [
+            'ok'   => true,
+            'body' => [
+                'adapter_available' => (bool) $available,
+                'toolkit_installed' => true,
+                'message'           => $available
+                    ? __('Adapter installed and activated. The MCP endpoint is ready.', 'fluentform')
+                    : __('Adapter installed. Please reload this page to finish connecting the MCP endpoint.', 'fluentform'),
+            ],
+        ];
     }
 
     /**

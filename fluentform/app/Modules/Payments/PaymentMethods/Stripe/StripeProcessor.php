@@ -8,6 +8,7 @@ if (!defined('ABSPATH')) {
 
 use FluentForm\App\Helpers\Helper;
 use FluentForm\App\Models\Submission;
+use FluentForm\App\Models\SubmissionMeta;
 use FluentForm\App\Models\Transaction;
 use FluentForm\App\Services\FormBuilder\ShortCodeParser;
 use FluentForm\Framework\Helpers\ArrayHelper;
@@ -208,7 +209,9 @@ class StripeProcessor extends BaseProcessor
             ], 423);
         }
 
-        $this->setMetaData('stripe_session_id', $session->id);
+        // Legacy entries hold one row per retry; overwrite every row so none keeps an older id.
+        SubmissionMeta::where('response_id', $submission->id)->where('meta_key', 'stripe_session_id')->update(['value' => $session->id]);
+        Helper::setSubmissionMeta($submission->id, 'stripe_session_id', $session->id, $form->id);
 
         $logData = [
             'parent_source_id' => $submission->form_id,
@@ -438,6 +441,25 @@ class StripeProcessor extends BaseProcessor
             return $this->reversedDisplayData($submission);
         }
 
+        // A retry through another gateway moves the entry to that gateway's order and total.
+        if ('stripe' !== $submission->payment_method) {
+            return $this->pendingPaymentData($submission);
+        }
+
+        // A retry of the same submission stores a new session id; paying an older
+        // session must not settle the current order.
+        $storedSessionId = self::getLatestSessionId($submission->id);
+        if ($storedSessionId && !empty($session->id) && $storedSessionId !== $session->id) {
+            return $this->pendingPaymentData($submission);
+        }
+
+        // A retry can switch the row between one-time and subscription while the old session stays stored.
+        // That session paid for the other kind of order, so it must not settle this one.
+        $isSubscriptionSession = !empty($session->subscription);
+        if (('subscription' === $transaction->transaction_type) !== $isSubscriptionSession) {
+            return $this->pendingPaymentData($submission);
+        }
+
         $invoice = empty($session->subscription->latest_invoice) ? $session : $session->subscription->latest_invoice;
 
         $manual = 'onetime' === $transaction->transaction_type
@@ -461,6 +483,30 @@ class StripeProcessor extends BaseProcessor
             // fulfillment, action firing). Leave the status as-is so a later webhook can
             // still settle it, and return display data only.
             return $this->pendingPaymentData($submission);
+        }
+
+        // Settle a one-time order only when the charge matches the submission's CURRENT order and
+        // currency. A retry through another gateway raises the submission order but leaves the old
+        // Stripe transaction (and its session/charge) cheap, so comparing against the transaction
+        // is not enough. The expected amount is built from the live order with the same line-item
+        // rounding Checkout uses (getFormattedItems), so per-line and zero-decimal truncation match.
+        // Skip an authorized-but-uncaptured charge: amount_received is 0 until capture, and the
+        // requires_capture handling below owns it.
+        if ('onetime' === $transaction->transaction_type && 'requires_capture' !== $paymentStatus) {
+            $intent = $invoice->payment_intent ?? null;
+            $charged = ($intent && isset($intent->amount_received)) ? (int) $intent->amount_received : null;
+            $lineItems = $this->getFormattedItems($submission->currency);
+            if (null !== $charged && $lineItems) {
+                $expected = 0;
+                foreach ($lineItems as $line) {
+                    $expected += (int) $line['amount'] * (int) ($line['quantity'] ?? 1);
+                }
+                $chargedCurrency = $intent->currency ?? ($session->currency ?? $transaction->currency);
+                if ($charged !== $expected
+                    || strtolower((string) $chargedCurrency) !== strtolower((string) $submission->currency)) {
+                    return $this->pendingPaymentData($submission);
+                }
+            }
         }
 
         if ($manual && 'paid' === $paymentStatus) {
@@ -499,6 +545,14 @@ class StripeProcessor extends BaseProcessor
         $returnData['is_new'] = $this->getMetaData('is_form_action_fired') === 'yes';
 
         return $returnData;
+    }
+
+    public static function getLatestSessionId($submissionId)
+    {
+        return SubmissionMeta::where('response_id', $submissionId)
+            ->where('meta_key', 'stripe_session_id')
+            ->orderBy('id', 'desc')
+            ->value('value');
     }
 
     private function settleManualSession($invoice, $submission, $transaction)
@@ -889,7 +943,7 @@ class StripeProcessor extends BaseProcessor
                 }
             }
 
-            $intentMeta = array_merge($intentMeta, $metaData);
+            $intentMeta = array_merge($metaData, $intentMeta);
         }
 
         return $intentMeta;

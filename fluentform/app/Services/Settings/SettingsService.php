@@ -7,6 +7,7 @@ use FluentForm\App\Helpers\Helper;
 use FluentForm\App\Models\FormMeta;
 use FluentForm\Framework\Support\Arr;
 use FluentForm\App\Services\FluentConversational\Classes\Form as FluentConversational;
+use FluentForm\App\Services\ModernAdmin\FormSettingsPage;
 
 class SettingsService
 {
@@ -16,12 +17,12 @@ class SettingsService
 
         $formId = (int) Arr::get($attributes, 'form_id');
 
-        $result = FormMeta::where(['meta_key' => $metaKey, 'form_id' => $formId])->get();
+        $result = FormMeta::where(['meta_key' => $metaKey, 'form_id' => $formId])->get(); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- fluentform_form_meta column, indexed
 
         foreach ($result as $item) {
             $value = Helper::isJson($item->value) ? json_decode($item->value, true) : $item->value;
 
-            if ('notifications' == $metaKey) {
+            if ('notifications' === $metaKey) {
                 if (!$value) {
                     $value = ['name' => ''];
                 }
@@ -33,13 +34,13 @@ class SettingsService
 
             $item->value = $value;
         }
-    
+
         $result = apply_filters_deprecated(
             'fluentform_get_meta_key_settings_response',
             [
                 $result,
                 $formId,
-                $metaKey
+                $metaKey,
             ],
             FLUENTFORM_FRAMEWORK_UPGRADE,
             'fluentform/get_meta_key_settings_response',
@@ -60,7 +61,7 @@ class SettingsService
             'fluentform_form_settings_ajax',
             [
                 $settings,
-                $formId
+                $formId,
             ],
             FLUENTFORM_FRAMEWORK_UPGRADE,
             'fluentform/form_settings_ajax',
@@ -84,6 +85,26 @@ class SettingsService
 
         $advancedValidationSettings = $this->sanitizeData($advancedValidationSettings);
 
+        // Modern saves one screen at a time. Without scoping, each screen would overwrite the
+        // whole blob and drop the sections it does not render. No owned_paths = legacy behaviour.
+        $ownedPaths = Arr::get($attributes, 'owned_paths');
+
+        if (is_string($ownedPaths)) {
+            $ownedPaths = json_decode($ownedPaths, true);
+        }
+
+        // An explicit empty array means "scoped, and I own nothing in formSettings" - the blob
+        // must survive untouched. Only an ABSENT owned_paths is the legacy whole-document write.
+        $isScoped = is_array($ownedPaths) && !in_array('*', $ownedPaths, true);
+
+        if ($isScoped) {
+            $formSettings = $this->scopedReplace(
+                $this->readStoredMeta($formId, 'formSettings'),
+                $formSettings,
+                $ownedPaths
+            );
+        }
+
         Validator::validate(
             'confirmations',
             Arr::get($formSettings, 'confirmation', [])
@@ -91,13 +112,21 @@ class SettingsService
 
         FormMeta::persist($formId, 'formSettings', $formSettings);
 
-        FormMeta::persist($formId, 'advancedValidationSettings', $advancedValidationSettings);
+        // A scoped save that never rendered the field must not blank it - this is the path
+        // that wiped Pro's advancedValidationSettings on a free-plugin save.
+        if (!$isScoped || Arr::exists($attributes, 'advancedValidationSettings')) {
+            FormMeta::persist($formId, 'advancedValidationSettings', $advancedValidationSettings);
+        }
 
         $deleteAfterXDaysStatus = Arr::get($formSettings, 'delete_after_x_days');
         $deleteDaysCount = Arr::get($formSettings, 'auto_delete_days');
         $deleteOnSubmission = Arr::get($formSettings, 'delete_entry_on_submission');
 
-        if ('yes' != $deleteOnSubmission && $deleteDaysCount && 'yes' == $deleteAfterXDaysStatus) {
+        // Migrated Ninja Forms store true rather than 'yes'.
+        $isOn = function ($flag) {
+            return in_array($flag, ['yes', true], true);
+        };
+        if (!$isOn($deleteOnSubmission) && $deleteDaysCount && $isOn($deleteAfterXDaysStatus)) {
             // We have to set meta values
             FormMeta::persist($formId, 'auto_delete_days', $deleteDaysCount);
         } else {
@@ -119,14 +148,47 @@ class SettingsService
         } else {
             FormMeta::remove($formId, 'conv_form_resume_from_last_step');
         }
-      
-    
-    
+
         do_action('fluentform/after_save_form_settings', $formId, $attributes);
+    }
+
+    private function readStoredMeta($formId, $metaKey)
+    {
+        $row = FormMeta::where(['form_id' => $formId, 'meta_key' => $metaKey])->first(); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- fluentform_form_meta column, indexed
+
+        if (!$row) {
+            return [];
+        }
+
+        $value = json_decode($row->value, true);
+
+        return is_array($value) ? $value : [];
+    }
+
+    private function scopedReplace($stored, $incoming, $ownedPaths)
+    {
+        if (!is_array($stored)) {
+            $stored = [];
+        }
+
+        foreach ($ownedPaths as $path) {
+            if (Arr::has($incoming, $path)) {
+                Arr::set($stored, $path, Arr::get($incoming, $path));
+            } else {
+                Arr::forget($stored, $path);
+            }
+        }
+
+        return $stored;
     }
 
     private function sanitizeData($settings)
     {
+        // A scoped modern save omits the sections it does not render, so this arrives null.
+        if (!is_array($settings)) {
+            return $settings;
+        }
+
         if (fluentformCanUnfilteredHTML()) {
             return $settings;
         }
@@ -173,7 +235,7 @@ class SettingsService
             'url'                        => 'sanitize_url',
             'webhook'                    => 'sanitize_url',
             'textTitle'                  => 'sanitize_text_field',
-            'conv_form_per_step_save'    => 'rest_sanitize_boolean'
+            'conv_form_per_step_save'    => 'rest_sanitize_boolean',
         ];
 
         return fluentform_backend_sanitizer($settings, $sanitizerMap);
@@ -189,15 +251,27 @@ class SettingsService
 
         $key = sanitize_text_field(Arr::get($attributes, 'meta_key'));
 
-        if (!$this->isStorableMetaKey($key)) {
+        $id = (int) Arr::get($attributes, 'meta_id');
+
+        $settings = null;
+        if ($id) {
+            // Match the key too, so an id can't repurpose another meta row of the form.
+            $settings = FormMeta::where('form_id', $formId)->where('meta_key', $key)->find($id);
+        }
+
+        // The key match above uses the column collation, so a case or accent variant
+        // of a protected key still finds its row: check the stored key as well.
+        $storedKey = $settings ? $settings->meta_key : $key;
+
+        if (!$this->isStorableMetaKey($key) || !$this->isStorableMetaKey($storedKey) || !static::isCanonicalMetaKey($key)) {
             throw new \FluentForm\Framework\Validator\ValidationException('', 422, null, [
                 'errors' => [
-                    'meta_key' => [__('This settings key cannot be modified from this endpoint.', 'fluentform')],
+                    'meta_key' => [__('This settings key cannot be modified from this endpoint.', 'fluentform')], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.Security.EscapeOutput.ExceptionNotEscaped -- error payload key; returned as JSON, not echoed
                 ],
             ]);
         }
 
-        if ('formSettings' == $key) {
+        if ('formSettings' === $key) {
             Validator::validate(
                 'confirmations',
                 Arr::get(
@@ -212,22 +286,27 @@ class SettingsService
 
         $valueArray = $this->sanitizeData($valueArray);
 
-        $value = json_encode($valueArray);
+        /*
+         * Runs on the value exactly as stored. A capability-gated key (e.g. Pro post feeds) can
+         * reject it by throwing, or return it changed (e.g. signed for its saver) to be stored.
+         * A gated key must be registered on fluentform/canonical_form_meta_keys, or a case variant
+         * of it can reach this filter as a form's first row.
+         */
+        $valueArray = apply_filters('fluentform/before_store_form_meta', $valueArray, $key, $formId, (int) Arr::get($attributes, 'meta_id'));
+
+        $value = wp_json_encode($valueArray);
 
         $data = [
-            'meta_key' => $key,
+            'meta_key' => $key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- column name in an insert
             'value'    => $value,
             'form_id'  => $formId,
         ];
 
-        $id = (int) Arr::get($attributes, 'meta_id');
-
         $settingsQuery = FormMeta::where('form_id', $formId);
 
-        $settings = null;
-        if ($id) {
-            // Match the key too, so an id can't repurpose another meta row of the form.
-            $settings = FormMeta::where('form_id', $formId)->where('meta_key', $key)->find($id);
+        // The key collation ignores case and accents, so a variant key would rename the row.
+        if ($settings && $settings->meta_key !== $key) {
+            $settings = null;
         }
 
         if (!empty($settings)) {
@@ -243,6 +322,12 @@ class SettingsService
         ];
     }
 
+    /**
+     * Delete one generic meta row of the form.
+     *
+     * @param array $attributes form_id and meta_id.
+     * @throws \FluentForm\Framework\Validator\ValidationException When a hooked key refuses the removal.
+     */
     public function remove($attributes = [])
     {
         $formId = intval(Arr::get($attributes, 'form_id'));
@@ -251,20 +336,68 @@ class SettingsService
         $meta = FormMeta::where('form_id', $formId)->where('id', $id)->first();
 
         if ($meta && $this->isStorableMetaKey($meta->meta_key)) {
+            // A capability-gated key (e.g. Pro post settings) can refuse by throwing a ValidationException.
+            do_action('fluentform/before_remove_form_meta', $meta->meta_key, $formId, $meta);
+
             FormMeta::where('form_id', $formId)->where('id', $id)->delete();
         }
     }
 
     /**
-     * These keys have their own capability-gated routes; block them here so a
-     * lesser capability can't write them through the generic store.
+     * Whether a meta key may be stored without aliasing another key.
+     * The key column ignores case and accents, so a variant would be read back for the key it imitates
+     * while a listener that matches keys exactly never saw it.
+     *
+     * @param string $key
+     * @return bool False for a non-ASCII key, a case variant of a canonical key, or a key whose
+     *              stored equivalents on any form all spell it differently.
+     */
+    public static function isCanonicalMetaKey($key)
+    {
+        $key = (string) $key;
+        if (!preg_match('/^[A-Za-z0-9_-]+$/', $key)) {
+            return false;
+        }
+
+        /**
+         * Exact spellings of form meta keys that listeners of fluentform/before_store_form_meta gate.
+         *
+         * @param string[] $canonicalKeys
+         */
+        $canonicalKeys = array_merge(
+            (array) apply_filters('fluentform/canonical_form_meta_keys', ['postFeeds', 'post_settings']),
+            static::protectedMetaKeys()
+        );
+        foreach ($canonicalKeys as $canonicalKey) {
+            if (0 === strcasecmp((string) $canonicalKey, $key)) {
+                return $canonicalKey === $key;
+            }
+        }
+
+        $storedKeys = FormMeta::where('meta_key', $key)->distinct()->pluck('meta_key')->all();
+
+        return !$storedKeys || in_array($key, $storedKeys, true);
+    }
+
+    /**
+     * False for keys owned by their own routes.
      *
      * @param string $key
      * @return bool
      */
     private function isStorableMetaKey($key)
     {
-        $protectedKeys = (array) apply_filters('fluentform/protected_form_meta_keys', [
+        return !in_array($key, static::protectedMetaKeys(), true);
+    }
+
+    /**
+     * Keys only their own capability-gated routes may write.
+     *
+     * @return string[]
+     */
+    protected static function protectedMetaKeys()
+    {
+        return (array) apply_filters('fluentform/protected_form_meta_keys', [
             '_custom_form_js',
             '_custom_form_css',
             '_payment_settings',
@@ -274,9 +407,11 @@ class SettingsService
             'fluentform_webhook_feed',
             '_pdf_feeds',
             'double_optin_settings',
+            'ffc_form_settings',
+            'ffc_form_settings_meta',
+            'ffc_form_settings_design',
+            'ffc_form_settings_generated_css',
         ]);
-
-        return !in_array($key, $protectedKeys, true);
     }
 
     public function conversationalDesign($formId)
@@ -288,6 +423,7 @@ class SettingsService
             'meta_settings'       => $conversationalForm->getMetaSettings($formId),
             'form_settings'       => Form::getFormsDefaultSettings($formId),
             'pretty_url'          => $this->getPrettyUrlSettings($formId),
+            'preview_url'         => FormSettingsPage::conversationalPreviewUrl($formId),
             'has_pro'             => defined('FLUENTFORMPRO'),
             'has_pro_share_page'  => $this->hasProSharePage(),
         ];
@@ -295,12 +431,22 @@ class SettingsService
 
     public function storeConversationalDesign($attributes, $formId)
     {
-        $metaKey = "ffc_form_settings";
+        $metaKey = 'ffc_form_settings';
         $formId = intval($formId);
+
+        // Captured before fluentFormSanitizer(), which strips the <b> three shipped i18n
+        // defaults carry (FluentConversational\Classes\Form.php:151,155,161).
+        $rawMeta = Arr::get($attributes, 'meta_settings');
+        $rawI18n = is_array($rawMeta) ? Arr::get($rawMeta, 'i18n') : null;
 
         $attributes = fluentFormSanitizer($attributes);
         $settings = Arr::get($attributes, 'design_settings');
-        FormMeta::persist($formId, $metaKey . '_design', $settings);
+
+        // persist() is an unconditional updateOrCreate: unguarded, a payload without
+        // design_settings wrote NULL over the whole conversational design.
+        if (is_array($settings)) {
+            FormMeta::persist($formId, $metaKey . '_design', $settings);
+        }
 
         $generatedCss = wp_strip_all_tags(Arr::get($attributes, 'generated_css'));
         if ($generatedCss) {
@@ -313,6 +459,7 @@ class SettingsService
             'description'       =>  [$this, 'secureMetaDescription'],
             'featured_image'    =>  'esc_url_raw',
             'share_key'         =>  'sanitize_text_field',
+            'share_link_only'   =>  'sanitize_text_field',
             'google_font_href'  =>  'esc_url_raw',
             'font_css'          =>  'wp_kses_post',
         ];
@@ -321,7 +468,21 @@ class SettingsService
                 $meta[$key] = call_user_func($sanitizer, $meta[$key]);
             }
         }
-        
+
+        // wp_kses_post keeps the authored formatting while dropping anything executable;
+        // these values are rendered as markup on the public form.
+        if (is_array($rawI18n)) {
+            $i18n = [];
+
+            foreach ($rawI18n as $key => $value) {
+                // Not sanitize_key: it would lowercase `errorMaxLength` into a dead key.
+                // A non-scalar (array) value skipped sanitizing and reached v-html raw, so drop it.
+                $i18n[sanitize_text_field($key)] = is_scalar($value) ? wp_kses_post((string) $value) : '';
+            }
+
+            $meta['i18n'] = $i18n;
+        }
+
         if ($meta) {
             FormMeta::persist($formId, $metaKey . '_meta', $meta);
         }
@@ -342,7 +503,7 @@ class SettingsService
 
         $shareUrl = add_query_arg($params, Helper::getFrontendFacingUrl());
         return [
-            'message'   => __('Settings successfully updated','fluentform'),
+            'message'   => __('Settings successfully updated', 'fluentform'),
             'share_url' => $shareUrl,
             'pretty_url' => $prettyUrl,
         ];
@@ -369,7 +530,7 @@ class SettingsService
     {
         $formId = intval($formId);
         $selectedPreset = Helper::getFormMeta($formId, '_ff_selected_style', 'ffs_default');
-        $selectedPreset = $selectedPreset ?: 'ffs_default';
+        $selectedPreset = $selectedPreset ? $selectedPreset : 'ffs_default';
 
         // Use Pro FormStyler presets if available
         if (class_exists('\FluentFormPro\classes\FormStyler')) {
@@ -395,6 +556,10 @@ class SettingsService
     }
 
     /**
+     * Save the form's selected style preset.
+     *
+     * @param array $attributes
+     * @return array
      * @throws \Exception
      */
     public function savePreset($attributes)
@@ -408,7 +573,7 @@ class SettingsService
         }
         throw new \Exception(esc_html__('Settings save failed', 'fluentform'));
     }
-    
+
     public function secureMetaDescription($description) {
         $clean = preg_replace(
             [
@@ -419,10 +584,10 @@ class SettingsService
             '',
             $description
         );
-        
+
         $clean = wp_strip_all_tags($clean);
         $clean = sanitize_text_field($clean);
-        
+
         return trim($clean);
     }
 

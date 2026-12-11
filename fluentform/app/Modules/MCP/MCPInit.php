@@ -251,7 +251,7 @@ class MCPInit
         }
 
         echo '<div class="notice notice-warning"><p>';
-        echo esc_html__('FluentForm MCP is enabled but no MCP adapter was found. Install FluentHub (recommended) or the MCP Adapter plugin, on WordPress 6.9+.', 'fluentform');
+        echo esc_html__('Fluent Forms MCP is enabled but no MCP adapter was found. Install FluentHub (recommended) or the MCP Adapter plugin, on WordPress 6.9+.', 'fluentform');
         echo '</p></div>';
     }
 }

@@ -247,7 +247,7 @@ class ContextTools
 
     private static function summary()
     {
-        return __('FluentForm context loaded. Use list-submissions and get-submission for entries, get-form-stats for per-form numbers.', 'fluentform');
+        return __('Fluent Forms context loaded. Use list-submissions and get-submission for entries, get-form-stats for per-form numbers.', 'fluentform');
     }
 
     private static function guidelines()

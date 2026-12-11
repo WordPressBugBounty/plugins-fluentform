@@ -4,6 +4,7 @@ namespace FluentForm\App\Services\Form;
 
 use FluentForm\App\Helpers\Helper;
 use FluentForm\App\Models\FormMeta;
+use FluentForm\App\Modules\Acl\Acl;
 use FluentForm\App\Modules\Form\AkismetHandler;
 use FluentForm\App\Modules\Form\CleanTalkHandler;
 use FluentForm\App\Modules\Form\FormDataParser;
@@ -64,6 +65,8 @@ class FormValidationService
         $this->preventMaliciousAttacks();
 
         $this->validateRestrictions($fields);
+
+        $this->validateShareLinkKey($fields, $formData);
 
         $this->validateNonce();
 
@@ -410,6 +413,52 @@ class FormValidationService
 
 
     /**
+     * Refuse a submit without the share key when the form only takes entries through its share link.
+     *
+     * @param array $fields   The form's inputs, keyed by name.
+     * @param array $formData
+     * @return void
+     * @throws ValidationException
+     */
+    protected function validateShareLinkKey($fields, &$formData)
+    {
+        $submittedKey = '';
+        // A form input with this name is entry data, not the share key.
+        if (!isset($fields['__ff_share_key'])) {
+            $submittedKey = Arr::get($formData, '__ff_share_key', '');
+            unset($formData['__ff_share_key']);
+        }
+
+        /**
+         * The share key a submit must carry, or an empty string when the form takes entries from anywhere.
+         * Return the key only while the page that hands it out is live, or no visitor can submit.
+         *
+         * @since 7.0.0
+         *
+         * @param string $requiredKey The key required so far.
+         * @param object $form        The form being submitted.
+         */
+        $requiredKey = (string) apply_filters('fluentform/share_link_required_key', '', $this->form);
+
+        // The share pages treat a "0" key as no key, so it locks nothing here either.
+        if (!$requiredKey || (is_string($submittedKey) && hash_equals($requiredKey, $submittedKey))) {
+            return;
+        }
+
+        if (Acl::hasAnyFormPermission($this->form->id)) {
+            return;
+        }
+
+        throw new ValidationException('', 422, null, [
+            'errors' => [
+                'restricted' => [
+                    esc_html__('Sorry, this form only accepts entries through its share link.', 'fluentform'),
+                ],
+            ],
+        ]);
+    }
+
+    /**
      * Validate nonce.
      * @throws ValidationException
      */
@@ -577,6 +626,19 @@ class FormValidationService
     }
 
     /**
+     * A site callback can disable a captcha, but never re-enable one switched off on CAPTCHA services.
+     *
+     * @param string $type recaptcha, hcaptcha or turnstile
+     * @return bool
+     */
+    private function isCaptchaDisabled($type)
+    {
+        $switchedOff = Helper::isCaptchaTypeSwitchedOff($type);
+
+        return apply_filters('fluentform/disable_captcha', $switchedOff, $this->form, $type) || $switchedOff;
+    }
+
+    /**
      * Validate reCaptcha.
      * Uses 'fluentform/disable_captcha' filter with 'recaptcha' as the captcha type since 6.0.3
      * @throws ValidationException
@@ -598,7 +660,7 @@ class FormValidationService
             'Use fluentform/has_recaptcha instead of ff_has_auto_recaptcha.'
         );
         $autoInclude = apply_filters('fluentform/has_recaptcha', $hasAutoRecap);
-        $disableReCaptcha = apply_filters('fluentform/disable_captcha', false, $this->form, 'recaptcha');
+        $disableReCaptcha = $this->isCaptchaDisabled('recaptcha');
         
         if (!$disableReCaptcha && (FormFieldsParser::hasElement($this->form, 'recaptcha') || $autoInclude)) {
             $keys = get_option('_fluentform_reCaptcha_details');
@@ -643,7 +705,7 @@ class FormValidationService
             'Use fluentform/has_hcaptcha instead of ff_has_auto_hcaptcha.'
         );
         $autoInclude = apply_filters('fluentform/has_hcaptcha', $hasAutoHcap);
-        $disableHCaptcha = apply_filters('fluentform/disable_captcha', false, $this->form, 'hcaptcha');
+        $disableHCaptcha = $this->isCaptchaDisabled('hcaptcha');
 
         FormFieldsParser::resetData();
         if (!$disableHCaptcha && (FormFieldsParser::hasElement($this->form, 'hcaptcha') || $autoInclude)) {
@@ -685,7 +747,7 @@ class FormValidationService
             'Use fluentform/has_turnstile instead of ff_has_auto_turnstile.'
         );
         $autoInclude = apply_filters('fluentform/has_turnstile', $hasAutoTurnsTile);
-        $disableTurnsTile = apply_filters('fluentform/disable_captcha', false, $this->form, 'turnstile');
+        $disableTurnsTile = $this->isCaptchaDisabled('turnstile');
         
         if (!$disableTurnsTile && (FormFieldsParser::hasElement($this->form, 'turnstile') || $autoInclude)) {
             $keys = get_option('_fluentform_turnstile_details');

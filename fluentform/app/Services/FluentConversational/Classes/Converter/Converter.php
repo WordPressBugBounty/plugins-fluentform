@@ -16,6 +16,13 @@ use FluentForm\Framework\Helpers\ArrayHelper;
 class Converter
 {
     /**
+     * Drafts opened from a "use link once" link in this request, so every render of the page still shows them.
+     *
+     * @var array
+     */
+    private static $openedResumeLinks = [];
+
+    /**
      * Get Component instance
      */
     private static function getComponent()
@@ -777,7 +784,7 @@ class Converter
                 $reCaptchaConfig = get_option('_fluentform_reCaptcha_details');
                 $siteKey = ArrayHelper::get($reCaptchaConfig, 'siteKey');
                 
-                if (! $siteKey) {
+                if (! $siteKey || Helper::isCaptchaSwitchedOff('reCaptcha')) {
                     continue;
                 }
                 
@@ -826,7 +833,7 @@ class Converter
                 $hCaptchaConfig = get_option('_fluentform_hCaptcha_details');
                 $siteKey = ArrayHelper::get($hCaptchaConfig, 'siteKey');
                 
-                if (! $siteKey) {
+                if (! $siteKey || Helper::isCaptchaSwitchedOff('hCaptcha')) {
                     continue;
                 }
                 
@@ -851,7 +858,7 @@ class Converter
                 $appearance = ArrayHelper::get($turnstileConfig, 'appearance', 'always');
                 $theme = ArrayHelper::get($turnstileConfig, 'theme', 'auto');
                 
-                if (! $siteKey) {
+                if (! $siteKey || Helper::isCaptchaSwitchedOff('turnstile')) {
                     continue;
                 }
                 
@@ -1466,16 +1473,7 @@ class Converter
 
             if (!$draftForm) {
                 $candidate = \FluentFormPro\classes\DraftSubmissionsManager::get($hash);
-                // Privacy guard: a draft owned by a real user (user_id > 0)
-                // may only be loaded by that same user. Link-share path is
-                // explicit sharing and is exempt.
-                if ($candidate && !$viaLink) {
-                    $entryUserId = (int)$candidate->user_id;
-                    if ($entryUserId > 0 && $entryUserId !== $userId) {
-                        $candidate = null;
-                    }
-                }
-                if ($candidate) {
+                if ($candidate && self::canLoadDraft($candidate, $form, $viaLink)) {
                     $draftForm = $candidate;
                 }
             }
@@ -1518,6 +1516,46 @@ class Converter
         return $validationsRules;
     }
     
+    /**
+     * Whether a draft may be loaded into this page, with the same checks as the classic Save & Resume:
+     * a user's draft only for that user, and a "use link once" link only on its first visit.
+     *
+     * @param \stdClass $draft
+     * @param object    $form
+     * @param bool      $viaLink
+     * @return bool
+     */
+    private static function canLoadDraft($draft, $form, $viaLink)
+    {
+        $ownerId = (int) $draft->user_id;
+        if ($ownerId > 0 && $ownerId !== (int) get_current_user_id()) {
+            return false;
+        }
+
+        if (!$viaLink || empty($draft->used) || isset(self::$openedResumeLinks[$draft->id])) {
+            return true;
+        }
+
+        return !self::isResumeLinkSingleUse($form);
+    }
+
+    /**
+     * Whether the form's Save & Resume button has "use link once" turned on.
+     *
+     * @param object $form
+     * @return bool
+     */
+    private static function isResumeLinkSingleUse($form)
+    {
+        foreach (FormFieldsParser::getFields($form, true) as $field) {
+            if ('save_progress_button' === ArrayHelper::get($field, 'element') && ArrayHelper::get($field, 'settings.use_link_once')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static function getSaveAndResumeData($form)
     {
         $draftForm = null;
@@ -1549,21 +1587,26 @@ class Converter
 
         if (!$draftForm && $hash) {
             $candidate = \FluentFormPro\classes\DraftSubmissionsManager::get($hash, $formId);
-            // Privacy guard: a draft owned by a real user (user_id > 0) may
-            // only be loaded by that same user. Link-share path is exempt.
-            if ($candidate && !$viaLink) {
-                $entryUserId = (int)$candidate->user_id;
-                if ($entryUserId > 0 && $entryUserId !== $userId) {
-                    $candidate = null;
-                }
-            }
-            if ($candidate) {
+            if ($candidate && self::canLoadDraft($candidate, $form, $viaLink)) {
                 $draftForm = $candidate;
             }
         }
 
         if (!$draftForm) {
             return $data;
+        }
+
+        if ($viaLink && self::isResumeLinkSingleUse($form) && !isset(self::$openedResumeLinks[$draftForm->id])) {
+            $claimed = wpFluent()->table('fluentform_draft_submissions')
+                ->where('id', $draftForm->id)
+                ->where('used', 0)
+                ->update(['used' => 1]);
+
+            if (!$claimed) {
+                return $data;
+            }
+
+            self::$openedResumeLinks[$draftForm->id] = true;
         }
         
         if ($draftForm) {

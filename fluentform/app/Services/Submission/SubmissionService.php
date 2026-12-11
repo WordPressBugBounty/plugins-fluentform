@@ -10,10 +10,12 @@ use FluentForm\App\Models\Form;
 use FluentForm\App\Helpers\Helper;
 use FluentForm\App\Models\FormMeta;
 use FluentForm\App\Models\Submission;
+use FluentForm\App\Modules\Acl\Acl;
 use FluentForm\Framework\Support\Arr;
 use FluentForm\App\Models\SubmissionMeta;
 use FluentForm\Framework\Support\Collection;
 use FluentForm\App\Services\Form\FormService;
+use FluentForm\App\Services\ModernAdmin\EntriesPage;
 use FluentForm\App\Modules\Form\FormDataParser;
 use FluentForm\App\Modules\Form\FormFieldsParser;
 use FluentForm\App\Services\Manager\FormManagerService;
@@ -193,6 +195,7 @@ class SubmissionService
 
         $formId = Arr::get($attributes, 'form_id');
         $submissionId = Arr::get($attributes, 'entry_id');
+        $submission = null;
 
         // When an entry is targeted, the authoritative form is the one stored on
         // that submission — never a separately supplied request form_id, which
@@ -229,6 +232,40 @@ class SubmissionService
 
         if (Arr::get($attributes, 'columnsOrder')) {
             $resources['columnsOrder'] = Helper::getFormMeta($formId, '_columns_order', null);
+        }
+
+        // Action metadata for the entry-detail dialogs, for THIS form only.
+        //
+        // These used to ship on the entries payload for every form the caller
+        // could see, decoding every notification's full JSON on a page that
+        // never reads them — the cost scaled with the site's total feed count
+        // rather than the entries on screen. Only the detail view uses them, and
+        // the detail view already calls this route, so they load here instead.
+        // $formId is the authoritative one re-derived from the submission above.
+        // Entry statuses for THIS entry's form.
+        //
+        // Pro registers statuses through `fluentform/entry_statuses_core` only
+        // when a form id is passed, so a host screen with no form in scope (the
+        // cross-form entries list, the transactions list) localizes the
+        // form-agnostic list and the detail's status control silently drops
+        // Admin Approval's and Double Optin's statuses. This route is the one
+        // place that already knows the entry's real form — $formId is re-derived
+        // from the submission above, never trusted from the request.
+        if (Arr::get($attributes, 'entryStatuses')) {
+            $resources['entry_statuses'] = Helper::getEntryStatuses($formId);
+            $statusEntryId = $submission ? (int) $submission->id : null;
+            $resources['mutable_entry_statuses'] = Helper::getMutableEntryStatuses($formId, $statusEntryId);
+        }
+
+        if (Arr::get($attributes, 'feeds')) {
+            $resources['email_notifications'] = EntriesPage::enabledNotificationFeeds($formId);
+
+            // Subjects only feed the per-row resend, which needs Pro and manage rights.
+            $canResend = defined('FLUENTFORMPRO') && Acl::hasPermission('fluentform_manage_entries', $formId);
+            if ($canResend && $submission) {
+                $resources['notification_subjects'] = EntriesPage::notificationSubjectsForEntry($formId, $submission);
+            }
+            $resources['integration_feed_count'] = EntriesPage::integrationFeedCount($formId);
         }
 
         if (Arr::get($attributes, 'next')) {
@@ -340,7 +377,7 @@ class SubmissionService
         $metaKey = sanitize_text_field(Arr::get($attributes, 'meta_key'));
 
         $allowedKeys = ['_visible_columns', '_columns_order'];
-        if (!in_array($metaKey, $allowedKeys)) {
+        if (!in_array($metaKey, $allowedKeys, true)) {
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
             throw new \Exception(__('Invalid meta key for column settings.', 'fluentform'));
         }
@@ -393,7 +430,7 @@ class SubmissionService
             }
 
             $message = 'Selected entries successfully marked as ' . $statuses[$actionType];
-        } elseif ('other.delete_permanently' == $actionType) {
+        } elseif ('other.delete_permanently' === $actionType) {
             $ownedIds = $this->model->where('form_id', $formId)
                 ->whereIn('id', $submissionIds)
                 ->pluck('id')
@@ -404,13 +441,13 @@ class SubmissionService
             }
 
             $message = __('Selected entries successfully deleted', 'fluentform');
-        } elseif ('other.make_favorite' == $actionType) {
+        } elseif ('other.make_favorite' === $actionType) {
             $query->update([
                 'is_favourite' => 1,
             ]);
 
             $message = __('Selected entries successfully marked as favorites', 'fluentform');
-        } elseif ('other.unmark_favorite' == $actionType) {
+        } elseif ('other.unmark_favorite' === $actionType) {
             $query->update([
                 'is_favourite' => 0,
             ]);
@@ -479,6 +516,11 @@ class SubmissionService
 
             foreach ($deletables as $file) {
                 $fileName = basename($file);
+
+                // A Media Library value or bare name is visitor-typed and can name a file this plugin folder holds for no entry.
+                if (basename(dirname($file)) !== basename(FLUENTFORM_UPLOAD_DIR)) {
+                    continue;
+                }
 
                 // Plugin uploads are ff-prefixed, so guard files and dot-files can only be crafted.
                 if ('' === $fileName || '.' === $fileName[0]
@@ -581,6 +623,8 @@ class SubmissionService
         }
 
         foreach ($notes as $note) {
+            $note->can_change = '_notes' === $note->meta_key && $this->userMayChangeNote($note);
+
             if ($note->user_id) {
                 $note->pemalink = get_edit_user_link($note->user_id);
                 if (isset($usersMap[$note->user_id])) {
@@ -627,7 +671,7 @@ class SubmissionService
         $note = [
             'response_id' => $submissionId,
             'form_id'     => $formId,
-            'meta_key'    => '_notes',
+            'meta_key'    => '_notes', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- insert row, not a query
             'value'       => $content,
             'status'      => $status,
             'user_id'     => $user->ID,
@@ -665,6 +709,114 @@ class SubmissionService
         ];
     }
 
+    /**
+     * Resolve a note row that genuinely belongs to this submission.
+     *
+     * Every scoping term here is load-bearing:
+     *   - `id` alone is the IDOR: authorization is computed from the route's
+     *     entry_id (SubmissionPolicy::resolveFormId), so a note id from a
+     *     DIFFERENT entry would be authorized against the wrong form. Same
+     *     class of bug as FINDING-20 in storeNote().
+     *   - `meta_key = '_notes'` matters because notes share submission_meta
+     *     with `api_log` rows; without it the notes endpoints could edit or
+     *     delete another feature's data through the notes URL.
+     *
+     * @param  int $submissionId
+     * @param  int $noteId
+     * @return \FluentForm\App\Models\SubmissionMeta
+     * @throws Exception
+     */
+    protected function findOwnedNote($submissionId, $noteId)
+    {
+        $note = SubmissionMeta::where('id', intval($noteId))
+            ->where('response_id', intval($submissionId))
+            ->where('meta_key', '_notes')
+            ->first();
+
+        if (!$note) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception message, not output
+            throw new Exception(__('Note not found for this submission', 'fluentform'));
+        }
+
+        return $note;
+    }
+
+    /**
+     * Whether the current user wrote the note or has full access.
+     *
+     * @param  \FluentForm\App\Models\SubmissionMeta $note
+     * @return bool
+     */
+    protected function userMayChangeNote($note)
+    {
+        $isAuthor = get_current_user_id() === (int) $note->user_id;
+
+        return $isAuthor || Acl::hasPermission('fluentform_full_access');
+    }
+
+    /**
+     * The entry's note, if the current user wrote it or has full access.
+     *
+     * @param  int $submissionId
+     * @param  int $noteId
+     * @return \FluentForm\App\Models\SubmissionMeta
+     * @throws Exception 403 when the note belongs to someone else.
+     */
+    protected function findNoteUserMayChange($submissionId, $noteId)
+    {
+        $note = $this->findOwnedNote($submissionId, $noteId);
+
+        if (!$this->userMayChangeNote($note)) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception message, not output
+            throw new Exception(__('You can only change notes you wrote.', 'fluentform'), 403);
+        }
+
+        return $note;
+    }
+
+    public function updateNote($submissionId, $noteId, $attributes = [])
+    {
+        $note = $this->findNoteUserMayChange($submissionId, $noteId);
+
+        // Same as storeNote: notes render through v-html on both screens
+        $content = sanitize_textarea_field(Arr::get($attributes, 'note.content', ''));
+
+        if ('' === trim($content)) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception message, not output
+            throw new Exception(__('Note content is required', 'fluentform'));
+        }
+
+        $status = sanitize_text_field(Arr::get($attributes, 'note.status', $note->status));
+
+        $note->value = $content;
+        $note->status = $status;
+        $note->updated_at = current_time('mysql');
+        $note->save();
+
+        do_action('fluentform/submission_note_updated', $note->id, $note);
+
+        return [
+            'message' => __('Note has been successfully updated', 'fluentform'),
+            'note'    => $note,
+        ];
+    }
+
+    public function deleteNote($submissionId, $noteId)
+    {
+        $note = $this->findNoteUserMayChange($submissionId, $noteId);
+        $deletedId = $note->id;
+
+        do_action('fluentform/before_submission_note_deleted', $deletedId, $note);
+
+        $note->delete();
+
+        do_action('fluentform/submission_note_deleted', $deletedId, $submissionId);
+
+        return [
+            'message' => __('Note has been successfully deleted', 'fluentform'),
+        ];
+    }
+
     public function updateSubmissionUser($userId, $submissionId)
     {
         if (!$userId || !$submissionId) {
@@ -675,7 +827,7 @@ class SubmissionService
         $submission = Submission::find($submissionId);
         $user = get_user_by('ID', $userId);
 
-        if (!$submission || $submission->user_id == $userId || !$user) {
+        if (!$submission || (int) $submission->user_id === (int) $userId || !$user) {
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception message, not output
             throw new Exception(__('Invalid Request', 'fluentform'));
         }

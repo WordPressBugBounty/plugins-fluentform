@@ -24,7 +24,7 @@ class StripeSettings
             'provider'             => 'api_keys',
             'test_account_id'      => '',
             'live_account_id'      => '',
-            'is_encrypted'         => 'no'
+            'is_encrypted'         => 'no',
         ];
 
         $settings = get_option('fluentform_payment_settings_stripe', []);
@@ -35,7 +35,7 @@ class StripeSettings
 
         $settings = wp_parse_args($settings, $defaults);
 
-        if ($settings['provider'] == 'connect' && apply_filters('fluentform/disable_stripe_connect', false)) {
+        if ('connect' === $settings['provider'] && apply_filters('fluentform/disable_stripe_connect', false)) {
             $settings['provider'] = 'api_keys';
         }
 
@@ -85,6 +85,23 @@ class StripeSettings
         return $settings;
     }
 
+    /**
+     * Swap set secret keys for the `ENCRYPTED_KEY` placeholder before settings reach the browser.
+     *
+     * @param array $settings
+     * @return array
+     */
+    public static function maskSecretKeys($settings)
+    {
+        foreach (['test_secret_key', 'live_secret_key'] as $key) {
+            if (!empty($settings[$key])) {
+                $settings[$key] = 'ENCRYPTED_KEY';
+            }
+        }
+
+        return $settings;
+    }
+
     public static function encryptKeys($settings)
     {
         $settings['live_secret_key'] = PaymentHelper::encryptKey($settings['live_secret_key']);
@@ -96,7 +113,7 @@ class StripeSettings
 
     public static function maybeDecryptKeys($settings)
     {
-        if (ArrayHelper::get($settings, 'is_encrypted') == 'yes') {
+        if ('yes' === ArrayHelper::get($settings, 'is_encrypted')) {
             $storedLive = ArrayHelper::get($settings, 'live_secret_key');
             $storedTest = ArrayHelper::get($settings, 'test_secret_key');
             $failed = false;
@@ -104,7 +121,7 @@ class StripeSettings
 
             if (!empty($storedLive)) {
                 $decrypted = PaymentHelper::decryptKey($storedLive);
-                if ($decrypted === false) {
+                if (false === $decrypted) {
                     $failed = true;
                     $settings['live_secret_key'] = '';
                 } else {
@@ -115,7 +132,7 @@ class StripeSettings
 
             if (!empty($storedTest)) {
                 $decrypted = PaymentHelper::decryptKey($storedTest);
-                if ($decrypted === false) {
+                if (false === $decrypted) {
                     $failed = true;
                     $settings['test_secret_key'] = '';
                 } else {
@@ -152,14 +169,14 @@ class StripeSettings
     {
         if ($formId) {
             $formPaymentSettings = PaymentHelper::getFormSettings($formId, 'admin');
-            if (ArrayHelper::get($formPaymentSettings, 'stripe_account_type') == 'custom') {
+            if ('custom' === ArrayHelper::get($formPaymentSettings, 'stripe_account_type')) {
                 return ArrayHelper::get($formPaymentSettings, 'stripe_custom_config.secret_key');
             }
         }
 
         $settings = self::getSettings();
 
-        if ($settings['payment_mode'] == 'live') {
+        if ('live' === $settings['payment_mode']) {
             return $settings['live_secret_key'];
         }
 
@@ -170,13 +187,13 @@ class StripeSettings
     {
         if ($formId) {
             $formPaymentSettings = PaymentHelper::getFormSettings($formId, 'admin');
-            if (ArrayHelper::get($formPaymentSettings, 'stripe_account_type') == 'custom') {
+            if ('custom' === ArrayHelper::get($formPaymentSettings, 'stripe_account_type')) {
                 return ArrayHelper::get($formPaymentSettings, 'stripe_custom_config.publishable_key');
             }
         }
 
         $settings = self::getSettings();
-        if ($settings['payment_mode'] == 'live') {
+        if ('live' === $settings['payment_mode']) {
             return $settings['live_publishable_key'];
         }
 
@@ -187,13 +204,13 @@ class StripeSettings
     {
         if ($formId) {
             $formPaymentSettings = PaymentHelper::getFormSettings($formId, 'admin');
-            if (ArrayHelper::get($formPaymentSettings, 'stripe_account_type') == 'custom') {
-                return ArrayHelper::get($formPaymentSettings, 'stripe_custom_config.payment_mode') == 'live';
+            if ('custom' === ArrayHelper::get($formPaymentSettings, 'stripe_account_type')) {
+                return 'live' === ArrayHelper::get($formPaymentSettings, 'stripe_custom_config.payment_mode');
             }
         }
 
         $settings = self::getSettings();
-        return $settings['payment_mode'] == 'live';
+        return 'live' === $settings['payment_mode'];
     }
 
     public static function getMode($formId = false)
@@ -218,7 +235,7 @@ class StripeSettings
             'RE', 'RO', 'RS', 'RU', 'RW', 'SA', 'SB', 'SC', 'SE', 'SG', 'SH', 'SI', 'SJ', 'SK', 'SL', 'SM',
             'SN', 'SO', 'SR', 'SS', 'ST', 'SV', 'SX', 'SZ', 'TA', 'TC', 'TD', 'TF', 'TG', 'TH', 'TJ', 'TK',
             'TL', 'TM', 'TN', 'TO', 'TR', 'TT', 'TV', 'TW', 'TZ', 'UA', 'UG', 'US', 'UY', 'UZ', 'VA', 'VC',
-            'VE', 'VG', 'VN', 'VU', 'WF', 'WS', 'XK', 'YE', 'YT', 'ZA', 'ZM', 'ZW', 'ZZ'
+            'VE', 'VG', 'VN', 'VU', 'WF', 'WS', 'XK', 'YE', 'YT', 'ZA', 'ZM', 'ZW', 'ZZ',
         ];
 
         return apply_filters('fluentform/stripe_supported_shipping_countries', $countries);
@@ -226,7 +243,7 @@ class StripeSettings
 
     public static function getClientId($paymentMode = 'live')
     {
-        if ($paymentMode == 'live') {
+        if ('live' === $paymentMode) {
             return 'ca_GwAPNUlKAW6EgeTqERQieU3DXLAX3k7N';
         } else {
             return 'ca_GwAPhxHwszjhsFRdC4j5DqKHud7JLQ8C';
@@ -247,9 +264,9 @@ class StripeSettings
             'charge.failed',
         ];
 
-        if (in_array($eventType, $metaDataEvents)) {
+        if (in_array($eventType, $metaDataEvents, true)) {
             $data = $event->data->object;
-            $metaData = (array)$data->metadata;
+            $metaData = (array) $data->metadata;
             return ArrayHelper::get($metaData, 'form_id');
         }
 
@@ -268,7 +285,9 @@ class StripeSettings
     {
         $title = $form->title;
         $paymentSettings = PaymentHelper::getFormSettings($form->id, 'admin');
-        if ($providedDescriptor = ArrayHelper::get($paymentSettings, 'stripe_descriptor')) {
+        $providedDescriptor = ArrayHelper::get($paymentSettings, 'stripe_descriptor');
+
+        if ($providedDescriptor) {
             $title = $providedDescriptor;
         } else {
             $globalSettings = PaymentHelper::getPaymentSettings();
@@ -290,9 +309,8 @@ class StripeSettings
         }
 
         return $descriptor;
-
     }
-    
+
     public static function isConnectedAndPlatformCountrySame()
     {
         $settings = static::getSettings();
@@ -303,11 +321,10 @@ class StripeSettings
     {
         $settings = self::getSettings();
         $isLive = self::isLive();
-        
+
         if ($isLive) {
             return ArrayHelper::get($settings, 'live_account_id');
         }
         return ArrayHelper::get($settings, 'test_account_id');
     }
-
 }
