@@ -199,6 +199,7 @@ add_action('admin_init', function () {
         \FluentForm\App\Modules\Registerer\MigrationNotice::register();
         \FluentForm\App\Modules\Registerer\StripeKeyNotice::register();
         \FluentForm\App\Modules\Registerer\CaptchaKeyNotice::register();
+        \FluentForm\App\Modules\Registerer\WpmlAddonNotice::register();
     }
 });
 

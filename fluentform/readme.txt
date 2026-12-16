@@ -4,7 +4,7 @@ Tags: contact form, wp forms, forms, form builder, custom form
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 7.0.0
+Stable tag: 7.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -410,6 +410,19 @@ You can get support from our official support thread at <a href="https://wpmanag
 
 == Changelog ==
 
+= 7.0.1 (Date: December 15, 2026) =
+- Adds a notice to install the WPML add-on when WPML is active
+- Adds Partial Entries to the form navigation (Pro)
+- Adds pinning a form action beside the title in the forms list
+- Improves the Entries list with column pinning, column reordering and a warning when entries are deleted on submission
+- Fixes the saved entry column order and hidden columns not applying after the 7.0 update
+- Fixes hidden list columns coming back after every plugin update
+- Fixes the form editor collapsing inside FluentHub Unified UI
+- Fixes dynamic tag rules missing from integration feeds
+- Fixes the form's Double Opt-in setting missing when the global settings were never saved (Pro)
+- Fixes the Email Body Code/Text tab collapsing to a narrow box
+- Fixes the Email Body Code tab being unreadable in dark mode
+
 = 7.0.0 (Date: December 11, 2026) =
 - Adds a completely redesigned admin as faster , with dark mode and in-place embed and integration setup
 - Adds a form outline, quick-add fields and bulk field deletion
@@ -478,17 +491,6 @@ You can get support from our official support thread at <a href="https://wpmanag
 - Rejects invalid payment amounts, quantities, and checkbox values
 - Tightens permission checks on theme settings in shortcodes and blocks
 - Stops form import from granting a higher user role than the importer has
-
-= Unreleased =
-- Improves the form editor canvas with a tighter top gap
-- Improves the Entries, Transactions and Reports pages: Entries remembers the rows-per-page choice and shows a subtle clear icon on the date range, plus clearer Payment Settings and Download report labels
-- Improves the forms list: one grouped actions menu shared with form pages, the whole title cell opens the editor, hidden columns are remembered, and the conversion rate never shows above 100%
-- Improves the form editor to match the new design: a form outline for long and multi-step forms, tooltips on the field toolbar, clearer delete-field messages, and tidier undo, redo and saved-versions buttons
-- Improves the form top bar: a form actions menu on every form screen, one-click shortcode copy, a New Form action in the admin search (press /), and the form preview opening at the last chosen device
-- Improves the form Integrations page: Add New Integration opens a sidebar that lists every integration with its logo and description, grouped by configured status, searchable and keyboard-navigable; setting up an unconfigured integration opens its settings without a page reload
-- Improves the form preview page with a tidy frame and a switch between the form on its own and the form with the styler
-- Improves the admin search (press /): results are grouped, every Global Settings screen and its main options are searchable, choosing an option opens and highlights it, and help articles are searchable
-- Improves the admin search further: typing a form name and an entry number opens that entry directly, with its status and submitter shown and spam or trashed entries left out; results can be filtered to one type with a click or the arrow keys
 
 = 6.2.15 (Date: September 30, 2026) =
 - Adds a Stripe Payment Element option to the inline Stripe field, with Apple Pay and Google Pay

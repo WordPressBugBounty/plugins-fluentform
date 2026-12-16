@@ -791,15 +791,28 @@ class FormSettingsPage
         return (bool) array_intersect($elements, static::QUIZ_FIELD_TYPES);
     }
 
+    /**
+     * Whether the global Double Opt-in module is on.
+     * Pro treats a module that was never saved as on, so the same default applies here.
+     *
+     * @return bool
+     */
     protected static function hasDoubleOptin()
     {
         $settings = get_option('_fluentform_double_optin_settings');
+        $enabledByDefault = defined('FLUENTFORMPRO');
+
+        if (!$settings) {
+            return $enabledByDefault;
+        }
 
         if (!is_array($settings)) {
             return false;
         }
 
-        return 'yes' === ArrayHelper::get($settings, 'enabled');
+        $defaultStatus = $enabledByDefault ? 'yes' : 'no';
+
+        return 'yes' === ArrayHelper::get($settings, 'enabled', $defaultStatus);
     }
 
     /** Pages for the "Redirect to a page" confirmation type. */

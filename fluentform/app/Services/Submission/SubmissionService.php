@@ -382,7 +382,13 @@ class SubmissionService
             throw new \Exception(__('Invalid meta key for column settings.', 'fluentform'));
         }
 
-        $metaValue = wp_unslash(Arr::get($attributes, 'settings'));
+        $metaValue = Arr::get($attributes, 'settings');
+        $isJson = is_string($metaValue) && null !== json_decode($metaValue, true);
+
+        // Unslashing valid JSON strips a quoted label's escapes
+        if (!$isJson) {
+            $metaValue = wp_unslash($metaValue);
+        }
 
         FormMeta::persist($formId, $metaKey, $metaValue);
     }

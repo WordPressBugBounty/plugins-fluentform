@@ -22,7 +22,8 @@ defined('ABSPATH') or die;
  * additions with nothing failing to warn us.
  *
  * Contract-frozen: no REST route, DB column, meta_key or localized key changes
- * here. payload() only ADDS modern-only keys on top of the same frozen vars.
+ * here. payload() only ADDS modern-only keys on top of the same frozen vars,
+ * except `enabled_auto_delete`, which it gates on Pro.
  */
 class EntriesPage
 {
@@ -102,9 +103,13 @@ class EntriesPage
         //
         // Keys present in both and identical (all_forms_url, entries_url_base,
         // no_found_text, has_pro, available_countries) are unaffected either way.
-        return array_merge(static::modernExtras($form), static::vars($form), [
-            'form_id'    => $form->id,
-            'form_title' => $form->title,
+        $vars = static::vars($form);
+
+        return array_merge(static::modernExtras($form), $vars, [
+            'form_id'             => $form->id,
+            'form_title'          => $form->title,
+            // The frozen key ignores Pro, but only Pro deletes entries on submission.
+            'enabled_auto_delete' => Helper::hasPro() && !empty($vars['enabled_auto_delete']),
         ]);
     }
 
@@ -151,6 +156,9 @@ class EntriesPage
             'editor_shortcodes' => $shortcodes,
             // `email_notifications` (legacy) lists disabled feeds too; bulk resend offers live ones only.
             'enabled_notification_feeds' => $form ? static::enabledNotificationFeeds($form->id) : [],
+            // Only Pro deletes entries on submission; free keeps them whatever the setting says.
+            'enabled_auto_delete'        => $form && Helper::hasPro() && Helper::isEntryAutoDeleteEnabled($form->id),
+            'can_manage_form'            => $form && Screens::canViewFormRoute('settings', (int) $form->id),
         ];
     }
 

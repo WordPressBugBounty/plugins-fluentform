@@ -178,6 +178,7 @@ return array(
     'FluentForm\\App\\Modules\\Registerer\\ReviewQuery' => $baseDir . '/app/Modules/Registerer/ReviewQuery.php',
     'FluentForm\\App\\Modules\\Registerer\\StripeKeyNotice' => $baseDir . '/app/Modules/Registerer/StripeKeyNotice.php',
     'FluentForm\\App\\Modules\\Registerer\\TranslationString' => $baseDir . '/app/Modules/Registerer/TranslationString.php',
+    'FluentForm\\App\\Modules\\Registerer\\WpmlAddonNotice' => $baseDir . '/app/Modules/Registerer/WpmlAddonNotice.php',
     'FluentForm\\App\\Modules\\Renderer\\GlobalSettings\\Settings' => $baseDir . '/app/Modules/Renderer/GlobalSettings/Settings.php',
     'FluentForm\\App\\Modules\\Report\\ReportHandler' => $baseDir . '/app/Modules/Report/ReportHandler.php',
     'FluentForm\\App\\Modules\\SubmissionHandler\\SubmissionHandler' => $baseDir . '/app/Modules/SubmissionHandler/SubmissionHandler.php',

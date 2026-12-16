@@ -11,15 +11,15 @@ class ComposerStaticInitb99e07d253bf4705bf50ef1db90791ef
     );
 
     public static $prefixLengthsPsr4 = array (
-        'W' =>
+        'W' => 
         array (
             'WPFluent\\' => 9,
         ),
-        'O' =>
+        'O' => 
         array (
             'OpenSpout\\' => 10,
         ),
-        'F' =>
+        'F' => 
         array (
             'FluentForm\\Framework\\' => 21,
             'FluentForm\\App\\' => 15,
@@ -27,19 +27,19 @@ class ComposerStaticInitb99e07d253bf4705bf50ef1db90791ef
     );
 
     public static $prefixDirsPsr4 = array (
-        'WPFluent\\' =>
+        'WPFluent\\' => 
         array (
             0 => __DIR__ . '/..' . '/wpfluent/framework/src/WPFluent',
         ),
-        'OpenSpout\\' =>
+        'OpenSpout\\' => 
         array (
             0 => __DIR__ . '/..' . '/openspout/openspout/src',
         ),
-        'FluentForm\\Framework\\' =>
+        'FluentForm\\Framework\\' => 
         array (
             0 => __DIR__ . '/..' . '/wpfluent/framework/src/WPFluent',
         ),
-        'FluentForm\\App\\' =>
+        'FluentForm\\App\\' => 
         array (
             0 => __DIR__ . '/../..' . '/app',
         ),
@@ -218,6 +218,7 @@ class ComposerStaticInitb99e07d253bf4705bf50ef1db90791ef
         'FluentForm\\App\\Modules\\Registerer\\ReviewQuery' => __DIR__ . '/../..' . '/app/Modules/Registerer/ReviewQuery.php',
         'FluentForm\\App\\Modules\\Registerer\\StripeKeyNotice' => __DIR__ . '/../..' . '/app/Modules/Registerer/StripeKeyNotice.php',
         'FluentForm\\App\\Modules\\Registerer\\TranslationString' => __DIR__ . '/../..' . '/app/Modules/Registerer/TranslationString.php',
+        'FluentForm\\App\\Modules\\Registerer\\WpmlAddonNotice' => __DIR__ . '/../..' . '/app/Modules/Registerer/WpmlAddonNotice.php',
         'FluentForm\\App\\Modules\\Renderer\\GlobalSettings\\Settings' => __DIR__ . '/../..' . '/app/Modules/Renderer/GlobalSettings/Settings.php',
         'FluentForm\\App\\Modules\\Report\\ReportHandler' => __DIR__ . '/../..' . '/app/Modules/Report/ReportHandler.php',
         'FluentForm\\App\\Modules\\SubmissionHandler\\SubmissionHandler' => __DIR__ . '/../..' . '/app/Modules/SubmissionHandler/SubmissionHandler.php',

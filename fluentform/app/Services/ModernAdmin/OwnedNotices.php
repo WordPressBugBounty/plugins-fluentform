@@ -7,6 +7,7 @@ use FluentForm\App\Modules\Registerer\CaptchaKeyNotice;
 use FluentForm\App\Modules\Registerer\MigrationNotice;
 use FluentForm\App\Modules\Registerer\ReviewQuery;
 use FluentForm\App\Modules\Registerer\StripeKeyNotice;
+use FluentForm\App\Modules\Registerer\WpmlAddonNotice;
 
 defined('ABSPATH') || die;
 
@@ -18,6 +19,7 @@ class OwnedNotices
         'migration_notice'              => ['notice' => MigrationNotice::class, 'capability' => 'fluentform_settings_manager', 'hide_on' => ['tools']],
         'stripe_key_decrypt_failed'     => ['notice' => StripeKeyNotice::class, 'capability' => 'fluentform_settings_manager'],
         'autoload_captcha_keys_missing' => ['notice' => CaptchaKeyNotice::class, 'capability' => 'fluentform_settings_manager'],
+        'wpml_addon_missing'            => ['notice' => WpmlAddonNotice::class, 'capability' => 'fluentform_dashboard_access'],
     ];
 
     // Link `type` => the `action_type` POST notice stores for it.
